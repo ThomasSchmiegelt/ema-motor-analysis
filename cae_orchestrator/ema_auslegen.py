@@ -1,6 +1,6 @@
 """Phase 1 der Auslegung ohne Sprachmodell: Tore, Magnetschluss, ein Lauf, ein Urteil.
 
-Anlass (31.10.2026, ``protokoll/ereignisprotokoll.md`` E-55 ff.): PI scheiterte in
+Anlass (31.10.2026, ``~/hermes/buch/ereignissprotokoll_ema/ereignisprotokoll.md`` E-55 ff.): PI scheiterte in
 den Rechenlaeufen nicht an der Entscheidungsguete, sondern am VORGEHEN -- 46
 handgesetzte ``magnetschluss``-Aufrufe, Grundgeometrie verstellt statt der
 Magnetparameter, kein einziger Lauf. Die Schritte dazwischen sind keine
