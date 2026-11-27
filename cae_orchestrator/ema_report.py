@@ -27,7 +27,7 @@ OLLAMA_URL = "http://localhost:11434"
 # ema_optimize, ema_design_ai und server.py holen es hier ab, ema_experts leitet es
 # ab. Ueber CAE_LLM_MODEL umstellbar, ohne eine Zeile Code anzufassen — praktisch,
 # weil ein Modellwechsel sonst an sieben Stellen nachgezogen werden muesste.
-DEFAULT_MODEL = os.environ.get("CAE_LLM_MODEL", "qwen-gross:latest")
+DEFAULT_MODEL = os.environ.get("CAE_LLM_MODEL", "qwen3.8:27b-mtp-q4_K_M-ctx100k")
 
 # Ebenso EIN Ort fuer die Kontextlaenge, aus zwei Gruenden:
 #   1. ``num_ctx`` in den Optionen ueberschreibt den Wert aus dem Modelfile. Ohne
@@ -40,7 +40,10 @@ DEFAULT_MODEL = os.environ.get("CAE_LLM_MODEL", "qwen-gross:latest")
 # auf der GPU (die qwen3.5-Architektur ist hybrid: nur jede 4. Lage ist volle
 # Attention, ``full_attention_interval=4``, der Rest SSM mit konstantem Zustand —
 # deshalb kostet der KV-Cache nur ~64 kB/Token statt ~260 kB).
-DEFAULT_NUM_CTX = int(os.environ.get("CAE_LLM_NUM_CTX", "98304"))
+# 27.11.2026: Vorgabe auf qwen3.8:27b-mtp-q4_K_M-ctx100k umgestellt (vorher qwen-gross:latest / 98304). num_ctx
+# 100000 = Wert aus dessen Modelfile, also derselbe, den PI ohne Optionen bekommt:
+# kein 17-GB-Reload beim Wechsel zwischen PI und den Routen hier (siehe 2.).
+DEFAULT_NUM_CTX = int(os.environ.get("CAE_LLM_NUM_CTX", "100000"))
 
 
 # ── Context extraction ──────────────────────────────────────────────────────

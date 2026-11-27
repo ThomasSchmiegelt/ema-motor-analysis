@@ -318,7 +318,7 @@ def pruefen(pfad: str | None = None, letzte_zuege: int | None = None,
 try:
     from ema_report import DEFAULT_NUM_CTX as KONTEXT_FENSTER      # EINE Quelle
 except Exception:                                                  # noqa: BLE001
-    KONTEXT_FENSTER = int(os.environ.get("CAE_LLM_NUM_CTX", "98304"))
+    KONTEXT_FENSTER = int(os.environ.get("CAE_LLM_NUM_CTX", "100000"))
 KONTEXT_WARNEN = 0.70
 KONTEXT_EINGREIFEN = 0.85
 

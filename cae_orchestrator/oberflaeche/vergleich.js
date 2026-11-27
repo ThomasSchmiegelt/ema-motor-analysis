@@ -96,7 +96,7 @@ async function makeComparisonReport(agentic = false) {
   btn.disabled = true;
   st.textContent = agentic ? '⏳ 6 Experten analysieren die Varianten…' : '⏳ Bericht wird erzeugt…';
   try {
-    const model = (document.getElementById('cmp_model') || {}).value || 'qwen-gross:latest';
+    const model = (document.getElementById('cmp_model') || {}).value || 'qwen3.8:27b-mtp-q4_K_M-ctx100k';
     const r = await fetch('/compare/report', { method: 'POST',
       headers: {'Content-Type': 'application/json'},
       body: JSON.stringify({ ids, agentic, model }) }).then(x => x.json());
@@ -134,7 +134,7 @@ function _pollReportDone() {
 async function makeComparisonReportTriple() {
   const ids = [...document.querySelectorAll('.cmp-checkbox:checked')].map(cb => cb.value);
   if (ids.length < 2) { alert('Mindestens 2 Projekte wählen'); return; }
-  const models = ['qwen-gross:latest', 'ministral-3:14b', 'gemma4:26b'];
+  const models = ['qwen3.8:27b-mtp-q4_K_M-ctx100k', 'ministral-3:14b', 'gemma4:26b'];
   const btn = document.getElementById('btn_cmp_report_triple');
   const st  = document.getElementById('cmp-report-status');
   const box = document.getElementById('cmp-triple-links');

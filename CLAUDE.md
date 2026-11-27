@@ -175,7 +175,7 @@ Two things that are easy to get wrong when touching this:
   neither `AGENTS.md` nor `.agents/skills/`.
 - **The model and its context length come from `ema_report`** (`DEFAULT_MODEL`,
   `DEFAULT_NUM_CTX`), not from `start_agent.sh`. The script only pins which model PI
-  itself talks to; both default to `qwen-gross:latest` / 98304 and are overridable via
+  itself talks to; both default to `qwen3.8:27b-mtp-q4_K_M-ctx100k` / 100000 (since 27.11.2026, before `qwen-gross:latest` / 98304) and are overridable via
   `CAE_LLM_MODEL` / `CAE_LLM_NUM_CTX`.
 
 ## How the pieces interact

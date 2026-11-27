@@ -13,8 +13,8 @@
 # Alles Weitere wird unveraendert an `pi` durchgereicht (z. B. --model).
 set -euo pipefail
 
-MODEL="qwen-gross:latest"
-MODEL_ID="e12191d1240c"          # aus `ollama list` — pinnt das Modell, nicht nur den Namen
+MODEL="qwen3.8:27b-mtp-q4_K_M-ctx100k"
+MODEL_ID="817ccc7628e5"          # aus `ollama list` — pinnt das Modell, nicht nur den Namen
 # Der Anbieter stand bis hierher als Literal in der letzten Zeile. `pi` kann
 # laengst andere (die Anbieter stehen in ~/.pi/agent/models.json mit baseUrl,
 # api und apiKey) — nur angeben liess es sich nicht. Vorgabe bleibt ollama:
@@ -25,6 +25,7 @@ PROVIDER="ollama"
 # gewollt: MTP-Spekulativdekodierung, warm gemessen 93,1 statt 86,7 tok/s bei
 # 65536 Kontext, und jetzt 100 % GPU statt 94 %. Vorher: 6b9d840acbf5.
 # 30.10.2026: num_ctx 98304 (gemessen 22,6 GB von 24 GB bei 100k, 21,8 bei 80k); Vorher: 1bb3a46c5021 (= qwen-gross:ctx64k).
+# 27.11.2026: Vorgabe auf qwen3.8:27b-mtp-q4_K_M-ctx100k (num_ctx 100000) umgestellt; Vorher: qwen-gross:latest / e12191d1240c.
 PORT=5000
 OLLAMA_URL="http://localhost:11434"
 
@@ -63,7 +64,7 @@ done
 # Wird ein Modell genannt, ohne den Anbieter zu nennen, wird der Anbieter aus
 # PIs models.json GESUCHT statt geraten -- dieselbe Quelle, aus der auch die
 # Startmaske im Browser liest.
-if [ "$PROVIDER" = "ollama" ] && [ "$MODEL" != "qwen-gross:latest" ]; then
+if [ "$PROVIDER" = "ollama" ] && [ "$MODEL" != "qwen3.8:27b-mtp-q4_K_M-ctx100k" ]; then
     gefunden="$(python3 - "$MODEL" <<'PYP' 2>/dev/null || true
 import json, os, sys
 try:
