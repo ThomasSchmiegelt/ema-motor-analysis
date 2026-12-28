@@ -185,7 +185,8 @@ geschlossenen Wand-Ölfilm und keinen Tropfenzerfall.*
 
 ***Hybrid-Wickelkopf-Spritzölkühlung (FluidX3D GPU-Physik + Blender 4 Cycles 3D)**
 (`cae_cli.py wickelkopf` / Tab 🌀 FluidX3D → *3D-Hybrid*, Video
-[fx3d_wickelkopf_3d_video.mp4](docs/bilder/fx3d_wickelkopf_3d_video.mp4)): **FluidX3D**
+[fx3d_wickelkopf_3d_video.mp4](docs/bilder/fx3d_wickelkopf_3d_video.mp4), wiederverwendbarer
+Agent-Skill [fluidx3d-blender-hybrid](.agents/skills/fluidx3d-blender-hybrid/SKILL.md)): **FluidX3D**
 rechnet den kontinuierlichen 3-Düsen-Dauerstrahl (`SURFACE + SUBGRID + FP16S`,
 `Ø 1,8 mm` @ 2,5 bar / `19,4 m/s`, `6,4` Zellen/Düse, `248×336×192` = **16,0 Mio. Zellen,
 977 MB VRAM**, **7.645 MLUPS**) in **20,3 s** auf der RTX 3090 (30–100× schneller als
@@ -211,7 +212,7 @@ isothermer Benetzungs-Proxy — der lokale HTC kommt weiter aus OpenFOAM).*
 |---|---|
 | `cae_orchestrator` → **Ollama** `:11434` | **vorhanden** — einheitliches 100k-LLM (`muse-glimmer-1.5:ctx100k` / `qwen4:ctx100k`) für Bericht, Experten-Gremium + QS, Chat, KI-Auslegung, VKN-Fachsubagenten & RAG-Embeddings |
 | `cae_orchestrator` ↔ **sketch-to-prompt / platine-designer** `:8765` | **vorhanden** — 3D-Motor-STL-Export (`✏️ 3D-Sketch`), 1-Klick-B6-Leistungselektronik (`🔌 Platine`, `cae_cli.py platine`), 3 Live-Grafiken + eingebetteter Platinendesigner im rechten Agenten-Lauffenster |
-| `cae_orchestrator` → **FluidX3D** (GPU-LBM) | **vorhanden** — Wickelkopf-Spritzöl (`SURFACE`) sowie periodischer Luftspalt + Ölnebel (`MOVING_BOUNDARIES + SUBGRID + PARTICLES`, `cae_cli.py luftspalt`); getrennte Arbeitskopien außerhalb des Repos |
+| `cae_orchestrator` → **FluidX3D** (GPU-LBM) | **vorhanden** — Wickelkopf-Spritzöl (`SURFACE + SUBGRID`, 3D-Hybrid `cae_cli.py wickelkopf` + Blender 4 Cycles) sowie periodischer/Voll-Längen-Luftspalt + Ölnebel (`MOVING_BOUNDARIES + SUBGRID + PARTICLES`, `cae_cli.py luftspalt --ganze-laenge`); getrennte Arbeitskopien außerhalb des Repos; wiederverwendbarer Skill unter `.agents/skills/fluidx3d-blender-hybrid/` |
 | `cae_orchestrator` intern (**VKN & Wissensgraph**) | **vorhanden** — DIN-69900-/REFA-VKN + autonomer Hintergrund-Subagenten-Runner (`📋 Ablaufplan`, `cae_cli.py plan`) gekoppelt an den V-Modell-Projekt-Wissensgraph (`🕸 Wissen`, `cae_cli.py wissen`, `wissen.json` + Offline-HTML) |
 | `cae_orchestrator` → **physics_surrogate** `:5300` | **nur lesend** — der Tab 🧠 KI-Training zeigt Trainingsläufe und pollt `/health` (`ema_ki_training.py`). Einen Inferenzpfad gibt es nicht: `/predict/*` antwortet fest mit 503, ein `ema_surrogate.py` existiert nicht. Umgekehrt benutzt der Datensatzgenerator die **echte** Rasterisierung des Orchestrators über `PYTHONPATH` |
 | `cae_orchestrator` ↔ **pikogk** `:5266` | **nicht vorhanden.** Im Orchestrator steht kein einziger Verweis auf `:5266` oder `pikogk`. `pikogk/INTEGRATION.md` beschreibt den HTTP-Vertrag *für den Fall*, dass die Kopplung einmal gebaut wird — sie ist es nicht. Auch fachlich disjunkt: Zylinderköpfe gegen IPM-E-Maschinen |
@@ -292,7 +293,7 @@ nicht antwortet, und wartet auf dessen Erreichbarkeit, bevor PI läuft.
 |---|---|---|
 | `start_agent.sh` | Wurzel | Startkette + Sitzungsverwaltung (mit Sitzungsmenü) |
 | `.agents/projektstand.py` | Wurzel | erzeugt den Projektblock für `AGENTS.projekt.md` — beide Köpfe benutzen denselben Erzeuger, sehen also denselben Stand |
-| `.agents/` | Wurzel | Skill-Definition für PI (`skills/cae-orchestrator/SKILL.md`) und Einrichtung |
+| `.agents/` | Wurzel | drei getrennte Agent-Skills für PI, Hermes & Antigravity: [`cae-orchestrator`](.agents/skills/cae-orchestrator/SKILL.md) (E-Maschinen-CAE), [`picogk`](.agents/skills/picogk/SKILL.md) (Voxel-/Implizitgeometrie) und [`fluidx3d-blender-hybrid`](.agents/skills/fluidx3d-blender-hybrid/SKILL.md) (FluidX3D GPU-LBM + VTK-Isoflächen + Blender-4-Cycles-CUDA-3D-Hybrid-Videos inkl. gemessener Stabilitätsregeln) sowie Einrichtung (`.agents/README.md`) |
 | `cae_orchestrator/cae_cli.py` | Teilprojekt | die Kommandozeile, die beide Agenten benutzen — **sechsundvierzig Verben**: neun über HTTP auf `:5000` (`status/health/geom/run/wait/results/projects/raw/routes`), siebenunddreißig lokal — u. a. `steckbrief`, `erfahrung`, `lernprogramm`, `paarvergleich`, `rotor-check`, `sicherheit`, `entscheide`, `magnetsuche`, `auslegen`, `studie`, `zielwert`, `screen`, `struktur`, `topopt`, `db`, `lernen`, `recherche`; die vollständige Liste gibt `cae_cli.py --help` |
 | `start_hermes.sh` | Wurzel | zweiter Agentenkopf: **Hermes Agent**, gleiches Modell, gleicher Skill, mit gemessenem Netznachweis; Projektbindung über `HERMES_HOME` |
 

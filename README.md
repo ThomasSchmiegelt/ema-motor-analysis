@@ -176,7 +176,8 @@ Scope note: Lagrange point particles capture oil-mist transport and slot trappin
 
 ***Hybrid End-Winding Oil-Spray Cooling (FluidX3D GPU Physics + Blender 4 Cycles 3D)**
 (`cae_cli.py wickelkopf` / tab 🌀 FluidX3D → *3D-Hybrid*, Full-HD video
-[fx3d_wickelkopf_3d_video.mp4](docs/bilder/fx3d_wickelkopf_3d_video.mp4)): **FluidX3D**
+[fx3d_wickelkopf_3d_video.mp4](docs/bilder/fx3d_wickelkopf_3d_video.mp4), reusable agent
+skill [fluidx3d-blender-hybrid](.agents/skills/fluidx3d-blender-hybrid/SKILL.md)): **FluidX3D**
 computes the actual continuous 3-nozzle free-surface jet (`SURFACE + SUBGRID + FP16S`,
 `Ø 1.8 mm` @ 2.5 bar / `19.4 m/s`, `6.4` cells/nozzle, `248×336×192` = **16.0 M cells,
 977 MB VRAM**, **7,645 MLUPS**) in **20.3 s** on the RTX 3090 (30–100× faster than CPU
@@ -202,7 +203,7 @@ isothermal wetting proxy — thermal HTC comes from OpenFOAM).*
 |---|---|
 | `cae_orchestrator` → **Ollama** `:11434` | **present** — unified 100k LLM (`muse-glimmer-1.5:ctx100k` / `qwen4:ctx100k`) across report + expert panel & QS, chat, AI design, VKN specialist subagents, RAG embeddings |
 | `cae_orchestrator` ↔ **sketch-to-prompt / platine-designer** `:8765` | **present** — 3D motor STL export (`✏️ 3D-Sketch`), 1-click 3-phase B6 inverter builder (`🔌 Platine`, `cae_cli.py platine`), live 3-stage PNGs + embedded live designer in the Agent right-hand pane |
-| `cae_orchestrator` → **FluidX3D** (GPU LBM) | **present** — winding-head oil spray (`SURFACE`) and periodic airgap Taylor-Couette + oil mist (`MOVING_BOUNDARIES + SUBGRID + PARTICLES`, `cae_cli.py luftspalt`); isolated working copy outside repo |
+| `cae_orchestrator` → **FluidX3D** (GPU LBM) | **present** — winding-head oil spray (`SURFACE` + `SUBGRID`, 3D-Hybrid `cae_cli.py wickelkopf` + Blender 4 Cycles) and periodic/full-length airgap Taylor-Couette + oil mist (`MOVING_BOUNDARIES + SUBGRID + PARTICLES`, `cae_cli.py luftspalt --ganze-laenge`); isolated working copies outside repo; reusable skill in `.agents/skills/fluidx3d-blender-hybrid/` |
 | `cae_orchestrator` internal (**VKN & Knowledge Graph**) | **present** — DIN 69900 / REFA VKN + autonomous background subagent runner (`📋 Ablaufplan`, `cae_cli.py plan`) coupled with interactive V-model project knowledge graph (`🕸 Wissen`, `cae_cli.py wissen`, `wissen.json` + offline HTML) |
 | `cae_orchestrator` → **physics_surrogate** `:5300` | **read-only** — the 🧠 tab polls `/health` and plots `history.csv`. There is **no** inference path: `/predict/*` returns a hardcoded 503, and the `ema_surrogate.py` client its own README advertises does not exist |
 | `cae_orchestrator` ↔ **pikogk** `:5266` | **absent.** Grepping the orchestrator for `5266`/`pikogk` returns nothing. `pikogk/INTEGRATION.md` documents the contract for a link that was never built |
@@ -796,11 +797,17 @@ iteration): it needs a per-element Young's modulus, which FreeCAD's writer canno
 The result is a **density field, not a part** — a sheet cross-section has manufacturing,
 flux and stiffness constraints no density field knows.
 
-## Two agent heads, one skill
+## Two agent heads, shared skills
 
 The chain is drivable by a **local** model — via [PI](https://pi.dev) or **Hermes Agent**
-(Nous Research). Both run on the same Ollama model and read the **same** skill from
-`.agents/skills/`; nothing is copied or symlinked, so they cannot drift.
+(Nous Research). Both run on the same Ollama model and read the **same** skills directly
+from `.agents/skills/`; nothing is copied inside the repo, so they cannot drift:
+
+| Skill | File | Scope |
+|---|---|---|
+| `cae-orchestrator` | [.agents/skills/cae-orchestrator/SKILL.md](.agents/skills/cae-orchestrator/SKILL.md) | Electric-machine CAE toolchain via `cae_cli.py` (geometry, EM, FEM, thermal, drive cycle, VKN, knowledge graph, B6 inverter PCB, PDF report) |
+| `picogk` | [.agents/skills/picogk/SKILL.md](.agents/skills/picogk/SKILL.md) | Voxel & implicit geometry (TPMS, lattices, nozzles, freeform STLs) via PicoGK HTTP API (`picogk_cli.py` on `:5266`) |
+| `fluidx3d-blender-hybrid` | [.agents/skills/fluidx3d-blender-hybrid/SKILL.md](.agents/skills/fluidx3d-blender-hybrid/SKILL.md) | Reusable GPU-CFD + 3D studio video pipeline: FluidX3D OpenCL-LBM (RTX 3090, `SURFACE + SUBGRID + FP16S` & `MOVING_BOUNDARIES + PARTICLES`) → VTK `vtkFlyingEdges3D`/Taubin → Blender 4 Cycles CUDA on smooth CAD STLs (`wickelkopf` & `luftspalt --ganze-laenge`), incl. measured stability & rendering guardrails |
 
 ```bash
 ./start_agent.sh                          # PI

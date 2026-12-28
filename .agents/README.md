@@ -96,6 +96,8 @@ herausfällt.
 | `cae_orchestrator/cae_cli.py` | das eigentliche Werkzeug |
 | `.agents/skills/picogk/SKILL.md` | **zweiter Skill** (seit 23.10.2026): der Voxel-/Implizitweg über PicoGK |
 | `pikogk/picogk_cli.py` | dessen Werkzeug, fünf Verben |
+| `.agents/skills/fluidx3d-blender-hybrid/SKILL.md` | **dritter Skill**: GPU-LBM (FluidX3D RTX 3090) + VTK-Isoflächen + Blender-4-Cycles-CUDA-3D-Hybrid (`wickelkopf` & `luftspalt --ganze-laenge`) |
+| `cae_orchestrator/ema_fluidx3d_wickelkopf_3d.py` / `ema_fluidx3d_luftspalt.py` | dessen Werkzeuge (`cae_cli.py wickelkopf` & `cae_cli.py luftspalt`) |
 
 **Der Skill wird als Dateipfad genannt, nicht nur als Name.** `AGENTS.md`, die erzeugte
 `AGENTS.projekt.md` und beide Startskripte schreiben `.agents/skills/cae-orchestrator/SKILL.md`
@@ -104,16 +106,19 @@ ausdrücklich hin. Grund ist ein gemessener Fehler in Hermes (siehe unten): dort
 Agent, der den Skill für abwesend hält, rechnet ohne Verben, Laufzeiten, Exit-Codes und
 Fallen los — eine Datei zu lesen geht immer, auch wenn die Skill-Auflösung klemmt.
 
-**Zwei Skills, und sie haben nichts miteinander zu tun.** `cae-orchestrator`
-rechnet E-Maschinen, `picogk` baut Voxel- und Implizitgeometrie (TPMS-Kerne,
-Gitter, Freiformen) über die PicoGK-Web-API auf `:5266`. Zwischen beiden gibt es
-**keine** Verbindung — kein Verb, keine Route, kein Import; aus `picogk` fällt
-eine STL-Datei und sonst nichts, und das Volumennetz, das Elmer und CalculiX
-brauchen, fällt dabei nicht ab. Die Beschreibung im Kopf des Skills sagt das
-ausdrücklich, damit ein Kopf nicht für eine Motorfrage zum falschen Werkzeug
-greift. Der Grund, dass es zwei getrennte Skills sind und nicht einer: ein
-lokales Modell lädt den Skill, den die Beschreibung trifft — eine gemeinsame
-Datei würde bei jeder Frage beide Werkzeugflächen in den Kontext holen.
+**Drei getrennte Skills, klar abgegrenzt.** `cae-orchestrator` rechnet E-Maschinen,
+`picogk` baut Voxel- und Implizitgeometrie (TPMS-Kerne, Gitter, Freiformen) über die
+PicoGK-Web-API auf `:5266`, und `fluidx3d-blender-hybrid` kapselt den wiederverwendbaren
+3D-Hybrid-CFD-Workflow (FluidX3D GPU-LBM → VTK `vtkFlyingEdges3D`/Taubin → Blender 4
+Cycles CUDA auf glatten CAD-STLs inkl. der gemessenen Stabilitätsregeln `TYPE_E`-Zuflussfix,
+`SUBGRID`-LES, `lbm_nu >= 0.004`, OIDN-freies CUDA-Rendering; lokal zudem nach
+`~/.gemini/config/skills/fluidx3d-blender-hybrid` verlinkt). Zwischen `cae-orchestrator`
+und `picogk` gibt es **keine** Verbindung — kein Verb, keine Route, kein Import; aus
+`picogk` fällt eine STL-Datei und sonst nichts, und das Volumennetz, das Elmer und
+CalculiX brauchen, fällt dabei nicht ab. Die Beschreibungen im Kopf jedes Skills sagen
+das ausdrücklich, damit ein Kopf nicht zum falschen Werkzeug greift. Der Grund für
+getrennte Skills statt einer großen Datei: ein lokales Modell lädt gezielt nur den Skill,
+den die Aufgabe trifft, und überlastet das Kontextfenster nicht mit fremden Werkzeugflächen.
 
 **Warum ein CLI und nicht MCP:** PI bindet Werkzeuge bewusst als „CLI mit README"
 ein. Das passt hier auch inhaltlich — ein lokales Modell kann 135 Routen nicht als
