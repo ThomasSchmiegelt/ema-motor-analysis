@@ -4168,14 +4168,23 @@ def cmd_luftspalt(args) -> int:
     geom = payload.get("geom") or {}
     cfg = {
         "rpm": args.rpm,
-        "zellen_spalt": args.zellen_spalt,
         "n_nuten": args.nuten,
-        "axial_fenster_mm": args.axial_mm,
-        "u_axial_ms": args.u_axial,
-        "n_partikel": args.partikel,
-        "dauer_ms": args.dauer_ms,
-        "bilder": args.bilder,
+        "ganze_laenge": bool(getattr(args, "ganze_laenge", False)),
     }
+    if args.zellen_spalt is not None:
+        cfg["zellen_spalt"] = args.zellen_spalt
+    if not cfg["ganze_laenge"] and args.axial_mm is not None:
+        cfg["axial_fenster_mm"] = args.axial_mm
+    if args.u_axial is not None:
+        cfg["u_axial_ms"] = args.u_axial
+    if args.partikel is not None:
+        cfg["n_partikel"] = args.partikel
+    if args.dauer_ms is not None:
+        cfg["dauer_ms"] = args.dauer_ms
+    if args.bilder is not None:
+        cfg["bilder"] = args.bilder
+    if getattr(args, "fps", None) is not None:
+        cfg["fps"] = args.fps
     params = LS.luftspalt_parameter(geom, cfg)
     if args.kosten:
         if args.json:
@@ -6099,13 +6108,16 @@ def build_parser() -> argparse.ArgumentParser:
     _basis(s)
     s.add_argument("--projekt", help="Zielprojekt fuer Charts & Video")
     s.add_argument("--rpm", type=float, default=16000.0, help="Rotordrehzahl in 1/min (Vorgabe 16000)")
-    s.add_argument("--zellen-spalt", type=int, default=12, help="Zellen quer zum Luftspalt (8..20)")
+    s.add_argument("--ganze-laenge", action="store_true",
+                   help="gesamte Stator-Axiallaenge (z. B. 150 mm) inkl. 4-Panel-Full-HD-Video rechnen")
+    s.add_argument("--zellen-spalt", type=int, default=None, help="Zellen quer zum Luftspalt (8..20)")
     s.add_argument("--nuten", type=int, default=2, help="Statornutteilungen im Ausschnitt (1..4)")
-    s.add_argument("--axial-mm", type=float, default=14.0, help="Axialfenster in mm")
-    s.add_argument("--u-axial", type=float, default=2.0, help="axiale Durchstroemung in m/s")
-    s.add_argument("--partikel", type=int, default=6000, help="Anzahl Oeltroepfchen")
-    s.add_argument("--dauer-ms", type=float, default=1.2, help="simulierte Zeit in ms")
-    s.add_argument("--bilder", type=int, default=16, help="Anzahl Ausgabebilder")
+    s.add_argument("--axial-mm", type=float, default=None, help="Axialfenster in mm (ohne --ganze-laenge: 14 mm)")
+    s.add_argument("--u-axial", type=float, default=None, help="axiale Durchstroemung in m/s")
+    s.add_argument("--partikel", type=int, default=None, help="Anzahl Oeltroepfchen")
+    s.add_argument("--dauer-ms", type=float, default=None, help="simulierte Zeit in ms")
+    s.add_argument("--bilder", type=int, default=None, help="Anzahl Video-Einzelbilder (4..180)")
+    s.add_argument("--fps", type=int, default=None, help="Bildrate des MP4-Videos (2..30 fps)")
     s.add_argument("--kosten", action="store_true", help="nur Kennzahlen/Gitter/VRAM berechnen (ohne GPU-Lauf)")
     _add_ablage(s)
     _add_globals(s, json_hilfe="Ausgabe als JSON")

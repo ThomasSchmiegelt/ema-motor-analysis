@@ -151,19 +151,23 @@ and a **photorealistic Blender 4 Cycles 3D studio render** (`ema_pcb_3d_blender.
 RTX 3090 CUDA, ~7 s).*
 
 <p align="center">
-  <img src="docs/bilder/fx3d_luftspalt_oelnebel.png" width="88%" alt="FluidX3D GPU LBM airgap Taylor-Couette flow with 6000 oil-mist droplets at 16,000 rpm">
+  <img src="docs/bilder/fx3d_luftspalt_oelnebel.gif" width="90%" alt="Animated FluidX3D GPU LBM full-length 150 mm airgap flow with 18,000 helical oil-mist droplets at 16,000 rpm">
 </p>
 
-***FluidX3D GPU LBM airgap flow + oil mist** (`cae_cli.py luftspalt` / tab 🌀 FluidX3D,
-`MOVING_BOUNDARIES + SUBGRID + PARTICLES + VOLUME_FORCE + FORCE_FIELD + FP16S`) run
-directly on the 120 kW PMSM geometry at **16,000 rpm** ($u_\theta = 158.0\text{ m/s}$,
+***FluidX3D GPU LBM full-length airgap flow + oil mist** (`cae_cli.py luftspalt --ganze-laenge`
+/ tab 🌀 FluidX3D, `MOVING_BOUNDARIES + SUBGRID + PARTICLES + VOLUME_FORCE + FORCE_FIELD + FP16S`,
+also available as Full-HD 24 fps H.264 video [fx3d_luftspalt_video.mp4](docs/bilder/fx3d_luftspalt_video.mp4)
+and high-res snapshot [fx3d_luftspalt_oelnebel.png](docs/bilder/fx3d_luftspalt_oelnebel.png))
+run directly on the 120 kW PMSM across the **entire 150 mm stator stack length** at
+**16,000 rpm** ($u_\theta = 158.0\text{ m/s}$, $u_\text{ax} = 14\text{ m/s}$,
 $\delta = 0.70\text{ mm}$, $\text{Re}_\delta = 5\,267$, $\text{Ta} = 205\,904$). A
-periodic 2-slot airgap window (472×39×172 = **3.17 M cells, 205 MB VRAM** — vs. 1,109 GB
-for the full machine) with 6,000 Lagrange oil droplets solves 13,536 steps in **4.7 s**
-on an RTX 3090: $u_\text{mean} = 80.9\text{ m/s}$ (against Couette theory $79.0\text{ m/s}$),
-with oil droplets migrating radially into the open stator slots. Scope note: Lagrange
-point particles capture oil-mist transport and slot trapping, **not** a closed wall oil
-film or droplet breakup.*
+periodic 2-slot full-length domain (`380×32×1716` = **20.87 M cells, 1.35 GB VRAM** —
+vs. 568 GB for the full machine) with **18,000 Lagrange oil droplets** solves 14,400
+steps (96 Full-HD frames) in **28.7 s** on an RTX 3090: $u_\text{mean} = 81.1\text{ m/s}$
+(against Couette theory $79.0\text{ m/s}$), **3.2 %** of droplets drawn into the open
+longitudinal stator slots, and helical droplet comet trajectories visible over all 150 mm.
+Scope note: Lagrange point particles capture oil-mist transport and slot trapping,
+**not** a closed wall oil film or droplet breakup.*
 
 ## Subprojects
 

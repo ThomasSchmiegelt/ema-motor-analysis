@@ -159,19 +159,24 @@ ENIG-Pads und 50 Thermal-/GND-Vias) sowie **fotorealistisches 3D-Studio-Renderin
 Blender 4 Cycles** (`ema_pcb_3d_blender.py`, RTX 3090 CUDA, ~7 s).*
 
 <p align="center">
-  <img src="docs/bilder/fx3d_luftspalt_oelnebel.png" width="88%" alt="FluidX3D GPU-LBM Luftspalt-Strömung (Taylor-Couette) mit 6000 Öltröpfchen bei 16.000 1/min">
+  <img src="docs/bilder/fx3d_luftspalt_oelnebel.gif" width="90%" alt="Animierte FluidX3D GPU-LBM Luftspalt-Strömung über die gesamten 150 mm Statorlänge mit 18.000 helikalen Öltröpfchen bei 16.000 1/min">
 </p>
 
-***FluidX3D GPU-LBM Luftspaltströmung + Ölnebel** (`cae_cli.py luftspalt` / Tab 🌀 FluidX3D,
-`MOVING_BOUNDARIES + SUBGRID + PARTICLES + VOLUME_FORCE + FORCE_FIELD + FP16S`) direkt
-auf der 120-kW-PSM-Geometrie bei **16.000 1/min** ($u_\theta = 158{,}0\,\text{m/s}$,
-$\delta = 0{,}70\,\text{mm}$, $\text{Re}_\delta = 5\,267$, $\text{Ta} = 205\,904$).
-Ein periodischer 2-Nuten-Ausschnitt (472×39×172 = **3,17 Mio. Zellen, 205 MB VRAM** —
-der Vollmotor bräuchte 1.109 GB) mit 6.000 Lagrange-Öltröpfchen rechnet 13.536
-Zeitschritte in **4,7 s** auf einer RTX 3090: $u_\text{Mittel} = 80{,}9\,\text{m/s}$
-(Couette-Theorie $79{,}0\,\text{m/s}$), Öltröpfchen wandern sichtbar in die offenen
-Statornutschlitze. Ehrliche Abgrenzung: Lagrange-Punktpartikel bilden Ölnebel-Transport
-und Nut-Anreicherung ab, **keinen** geschlossenen Wand-Ölfilm und keinen Tropfenzerfall.*
+***FluidX3D GPU-LBM Luftspaltströmung über gesamte Statorlänge (150 mm) + Ölnebel**
+(`cae_cli.py luftspalt --ganze-laenge` / Tab 🌀 FluidX3D,
+`MOVING_BOUNDARIES + SUBGRID + PARTICLES + VOLUME_FORCE + FORCE_FIELD + FP16S`,
+auch als Full-HD-24-fps-Video [fx3d_luftspalt_video.mp4](docs/bilder/fx3d_luftspalt_video.mp4)
+und Einzelbild [fx3d_luftspalt_oelnebel.png](docs/bilder/fx3d_luftspalt_oelnebel.png))
+direkt auf der 120-kW-PSM-Geometrie bei **16.000 1/min** ($u_\theta = 158{,}0\,\text{m/s}$,
+$u_\text{ax} = 14\,\text{m/s}$, $\delta = 0{,}70\,\text{mm}$, $\text{Re}_\delta = 5\,267$,
+$\text{Ta} = 205\,904$). Ein periodischer 2-Nuten-Volllängen-Kanal (`380×32×1716` =
+**20,87 Mio. Zellen, 1,35 GB VRAM** — der Vollmotor bräuchte 568 GB) mit **18.000
+Lagrange-Öltröpfchen** rechnet 14.400 Zeitschritte (96 Full-HD-Frames) in **28,7 s**
+auf einer RTX 3090: $u_\text{Mittel} = 81{,}1\,\text{m/s}$ (Couette-Theorie
+$79{,}0\,\text{m/s}$), **3,2 %** der Tröpfchen werden in die offenen Statornutschlitze
+eingewirbelt und ziehen helikale Bahnen über alle 150 mm. Ehrliche Abgrenzung:
+Lagrange-Punktpartikel bilden Ölnebel-Transport und Nut-Anreicherung ab, **keinen**
+geschlossenen Wand-Ölfilm und keinen Tropfenzerfall.*
 
 ## Teilprojekte
 

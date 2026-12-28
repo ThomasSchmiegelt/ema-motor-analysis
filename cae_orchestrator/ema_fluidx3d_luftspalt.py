@@ -115,17 +115,24 @@ def luftspalt_parameter(geom: dict[str, Any] | None, cfg: dict[str, Any] | None 
     p_wind_luft_w = cf * math.pi * RHO_LUFT_KGM3 * (omega ** 3) * (r_m ** 4) * (axial_len * 1e-3)
 
     # Ausschnitt & Gitter
-    zellen_spalt = int(round(_klemm(c.get("zellen_spalt", 12), 8, 20, 12)))
+    ganze_laenge = bool(c.get("ganze_laenge", False))
+    zellen_spalt_vorgabe = 8 if ganze_laenge else 12
+    zellen_spalt = int(round(_klemm(c.get("zellen_spalt", zellen_spalt_vorgabe), 8, 20, zellen_spalt_vorgabe)))
     dx_mm = spalt_mm / float(zellen_spalt)
     n_nuten = int(round(_klemm(c.get("n_nuten", 2), 1, 4, 2)))
     nutteilung_mm = math.pi * stator_id / float(slots)
     umfang_mm = min(48.0, max(6.0, n_nuten * nutteilung_mm))
     nut_oeffnung_mm = _klemm(c.get("nut_oeffnung_mm", min(3.2, nutteilung_mm * 0.28)), 0.8, nutteilung_mm * 0.65, 2.2)
-    nut_tasche_mm = _klemm(c.get("nut_tasche_mm", min(2.5, spalt_mm * 2.5)), 0.8, 5.0, 2.0)
-    axial_fenster_mm = _klemm(c.get("axial_fenster_mm", 14.0), 4.0, min(60.0, axial_len), 14.0)
-    u_axial_ms = _klemm(c.get("u_axial_ms", 2.0), 0.0, 25.0, 2.0)
+    nut_tasche_mm = _klemm(c.get("nut_tasche_mm", min(2.0 if ganze_laenge else 2.5, spalt_mm * 2.5)), 0.8, 5.0, 1.8 if ganze_laenge else 2.0)
+    if ganze_laenge:
+        axial_fenster_mm = max(10.0, min(300.0, axial_len))
+    else:
+        axial_fenster_mm = _klemm(c.get("axial_fenster_mm", 14.0), 4.0, max(60.0, min(300.0, axial_len)), 14.0)
+        if axial_fenster_mm >= axial_len * 0.98:
+            ganze_laenge = True
+    u_axial_ms = _klemm(c.get("u_axial_ms", 12.0 if ganze_laenge else 2.0), 0.0, 35.0, 12.0 if ganze_laenge else 2.0)
 
-    # Gittergrößen (auf Vielfache von 4 gerundet, VRAM-Schutz auf <= 18 Mio. Zellen)
+    # Gittergrößen (auf Vielfache von 4 gerundet, VRAM-Schutz auf <= 26 Mio. Zellen bei Volllänge)
     nx = max(48, int(round(umfang_mm / dx_mm / 4.0)) * 4)
     ny_rotor = 2
     ny_tasche = max(8, int(round(nut_tasche_mm / dx_mm)))
@@ -133,16 +140,24 @@ def luftspalt_parameter(geom: dict[str, Any] | None, cfg: dict[str, Any] | None 
     ny = ny_rotor + zellen_spalt + ny_tasche + ny_stator_deck
     nz = max(32, int(round(axial_fenster_mm / dx_mm / 4.0)) * 4)
 
-    max_zellen = int(_klemm(c.get("max_zellen_mio", 14.0), 1.0, 40.0, 14.0) * 1e6)
+    max_z_default = 26.0 if ganze_laenge else 14.0
+    max_zellen = int(_klemm(c.get("max_zellen_mio", max_z_default), 1.0, 60.0, max_z_default) * 1e6)
     zellen = nx * ny * nz
     if zellen > max_zellen:
         sk = (max_zellen / float(zellen)) ** (1.0 / 3.0)
-        nx = max(48, int(round(nx * sk / 4.0)) * 4)
-        nz = max(32, int(round(nz * sk / 4.0)) * 4)
         zellen_spalt = max(8, int(round(zellen_spalt * sk)))
         dx_mm = spalt_mm / float(zellen_spalt)
         ny_tasche = max(6, int(round(nut_tasche_mm / dx_mm)))
         ny = ny_rotor + zellen_spalt + ny_tasche + ny_stator_deck
+        if ganze_laenge:
+            # Volle Statorlänge IMMER 100 % erhalten; notfalls Nutzahl/Umfang anpassen
+            nz = max(32, int(round(axial_fenster_mm / dx_mm / 4.0)) * 4)
+            nx_max = max(48, int((max_zellen // max(1, ny * nz)) // 4) * 4)
+            nx = min(max(48, int(round(umfang_mm / dx_mm / 4.0)) * 4), nx_max)
+            umfang_mm = round(nx * dx_mm, 2)
+        else:
+            nx = max(48, int(round(nx * sk / 4.0)) * 4)
+            nz = max(32, int(round(nz * sk / 4.0)) * 4)
         zellen = nx * ny * nz
 
     vram_mb = (zellen * BYTES_JE_ZELLE) / (1024.0 * 1024.0)
@@ -160,21 +175,24 @@ def luftspalt_parameter(geom: dict[str, Any] | None, cfg: dict[str, Any] | None 
     # LBM-Viskosität (mit SUBGRID-LES und tau >= 0.524 frei von Wand-Schachbrett-Oszillation)
     nu_lbm = max(0.008, (u_lbm * float(zellen_spalt)) / max(re_spalt, 10.0))
 
-    dauer_ms = _klemm(c.get("dauer_ms", 1.2), 0.2, 10.0, 1.2)
-    schritte_gesamt = max(600, min(30000, int(round((dauer_ms * 1e-3) / dt_s))))
-    dauer_real_ms = schritte_gesamt * dt_s * 1e3
-    bilder = int(round(_klemm(c.get("bilder", 18), 4, 60, 18)))
-    schritte_je_bild = max(25, schritte_gesamt // bilder)
+    dauer_default = 0.8 if ganze_laenge else 1.2
+    dauer_ms = _klemm(c.get("dauer_ms", dauer_default), 0.2, 10.0, dauer_default)
+    schritte_gesamt = max(600, min(36000, int(round((dauer_ms * 1e-3) / dt_s))))
+    bilder_default = 96 if ganze_laenge else 18
+    bilder = int(round(_klemm(c.get("bilder", bilder_default), 4, 180, bilder_default)))
+    schritte_je_bild = max(20, schritte_gesamt // bilder)
     schritte_gesamt = schritte_je_bild * bilder
     dauer_real_ms = schritte_gesamt * dt_s * 1e3
 
-    n_partikel = int(round(_klemm(c.get("n_partikel", 6000), 200, 50000, 6000)))
+    n_part_default = 18000 if ganze_laenge else 6000
+    n_partikel = int(round(_klemm(c.get("n_partikel", n_part_default), 200, 60000, n_part_default)))
     # Effektive Zentrifugal-Volumenkraft in +Y (Richtung Stator) für dichtere Öltröpfchen
     # a_r = u_theta^2 / R_r -> in LBM-Einheiten a_lbm = u_lbm^2 / (R_r / dx)
     a_zentr_lbm = (u_lbm ** 2) / max(10.0, rotor_r_mm / dx_mm)
     fy_lbm = min(2.0e-5, max(1.0e-7, a_zentr_lbm * 0.25))
     partikel_rho = _klemm(c.get("partikel_rho", 1.8), 1.05, 5.0, 1.8)
-    fps = int(round(_klemm(c.get("fps", 10), 2, 30, 10)))
+    fps_default = 24 if ganze_laenge else 10
+    fps = int(round(_klemm(c.get("fps", fps_default), 2, 30, fps_default)))
 
     return {
         "rpm": round(rpm, 1),
@@ -183,6 +201,7 @@ def luftspalt_parameter(geom: dict[str, Any] | None, cfg: dict[str, Any] | None 
         "rotor_r_mm": round(rotor_r_mm, 2),
         "slots": slots,
         "axialLen_mm": round(axial_len, 1),
+        "ganze_laenge": ganze_laenge,
         "spalt_mm": round(spalt_mm, 3),
         "u_theta_ms": round(u_theta_ms, 2),
         "u_axial_ms": round(u_axial_ms, 2),
@@ -264,12 +283,18 @@ void main_setup() {{
     printf("FX3D_STAGE:Initialisiere Luftspalt-LBM (%ux%ux%u, %u Oeltroepfchen)...\\n", Nx, Ny, Nz, N_part);
     fflush(stdout);
 
-    LBM lbm(Nx, Ny, Nz, nu, 0.0f, fy, 0.0f, N_part, p_rho);
+    // Effektiver axialer Druckgradient (Couette-Poiseuille-Gleichgewicht), damit die
+    // axiale Durchstroemung u_ax auch ueber 150 mm engen Spalt (L/delta > 200) stabil bleibt
+    const bool ax_flow = (u_ax > 1e-6f);
+    const float fz_poiseuille = ax_flow
+        ? fminf(4.0e-5f, 12.0f * nu * u_ax / fmaxf(16.0f, (float)((y_gap1 - y_gap0) * (y_gap1 - y_gap0))))
+        : 0.0f;
+
+    LBM lbm(Nx, Ny, Nz, nu, 0.0f, fy, fz_poiseuille, N_part, p_rho);
 
     // 1) Geometrie: Rotor unten (y < y_gap0, bewegt mit +u_rot in X),
     //    Luftspalt (y_gap0 <= y < y_gap1), Statorzaehne & Nutschlitze oben (y >= y_gap1).
     //    X ist periodisch (Umfang); Z ist periodisch bei u_ax==0, sonst TYPE_E Ein-/Auslass.
-    const bool ax_flow = (u_ax > 1e-6f);
     parallel_for(lbm.get_N(), [&](ulong n) {{
         uint x = 0u, y = 0u, z = 0u;
         lbm.coordinates(n, x, y, z);
@@ -293,16 +318,20 @@ void main_setup() {{
                 return;
             }}
         }}
-        // Fluide Zelle: lineares Couette-Startprofil + kleine Stoerung fuer Taylor-Wirbel
+        // Fluide Zelle: lineares Couette-Startprofil + physikalische Taylor-Wirbel-Anregung (lambda ~ 2*delta)
         if (y < y_gap1) {{
             const float frac = 1.0f - (float)(y - y_gap0) / (float)(y_gap1 - y_gap0);
-            lbm.u.x[n] = 0.5f * u_rot * frac;
-            lbm.u.y[n] = 0.002f * u_rot * sinf(6.28318f * (float)z / (float)Nz) * sinf(3.14159f * frac);
-            lbm.u.z[n] = u_ax;
+            const float k_taylor = 3.14159f / fmaxf(4.0f, (float)(y_gap1 - y_gap0));
+            const float k_hel = 6.28318f / fmaxf(16.0f, pitch_c);
+            lbm.u.x[n] = 0.55f * u_rot * frac;
+            lbm.u.y[n] = 0.008f * u_rot * sinf(k_taylor * (float)z + 0.35f * k_hel * (float)x) * sinf(3.14159f * frac)
+                       + 0.003f * u_rot * sinf(0.25f * k_taylor * (float)z) * sinf(3.14159f * frac);
+            lbm.u.z[n] = u_ax * (0.4f + 0.6f * sinf(3.14159f * frac))
+                       + 0.006f * u_rot * cosf(k_taylor * (float)z + 0.35f * k_hel * (float)x) * cosf(3.14159f * frac);
         }} else {{
             lbm.u.x[n] = 0.0f;
             lbm.u.y[n] = 0.0f;
-            lbm.u.z[n] = 0.3f * u_ax;
+            lbm.u.z[n] = 0.25f * u_ax;
         }}
         if (ax_flow && (z == 0u || z == Nz - 1u)) {{
             lbm.flags[n] = TYPE_E;
@@ -355,9 +384,13 @@ void main_setup() {{
     stats.reserve(n_bilder);
 
     const uint zmid = Nz / 2u;
-    const uint xmid = Nx / 2u;
+    // Axial-Radial-Schnitt mitten durch Statornut 1 (x = 0.5 * pitch_c), damit
+    // Nutschlitz-Rezirkulation & Oeltroepfchen-Abscheidung ueber die ganze Laenge sichtbar sind!
+    const uint x_slot = (uint)fminf((float)(Nx - 1u), fmaxf(1.0f, 0.5f * pitch_c));
+    const uint ymid_gap = y_gap0 + (y_gap1 - y_gap0) / 2u;
     std::vector<float> vel_xy(Nx * Ny, 0.0f);
     std::vector<float> vel_yz(Ny * Nz, 0.0f);
+    std::vector<float> vel_xz(Nx * Nz, 0.0f);
     std::vector<float> part_buf(3u * N_part, 0.0f);
 
     for (uint b = 0u; b < n_bilder; b++) {{
@@ -385,16 +418,26 @@ void main_setup() {{
                 }}
             }}
         }}
-        // 2) (y, z) Axial-Radial-Schnitt fuer Taylor-Wirbel (Sekundaerstroemung sqrt(uy^2+uz^2))
+        // 2) (y, z) Axial-Radial-Schnitt durch Statornut 1 ueber die volle Axiallaenge (Taylor-Wirbel sqrt(uy^2+uz^2))
         for (uint z = 0u; z < Nz; z++) {{
             for (uint y = 0u; y < Ny; y++) {{
-                const ulong idx = lbm.index(xmid, y, z);
+                const ulong idx = lbm.index(x_slot, y, z);
                 const float uy = lbm.u.y[idx];
                 const float uz = lbm.u.z[idx];
                 vel_yz[z * Ny + y] = sqrtf(uy * uy + uz * uz) * u_scale;
             }}
         }}
-        // 3) Oeltroepfchen-Verteilung auswerten
+        // 3) (x, z) Abgewickelte Luftspalt-Mittelflaeche ueber die gesamte Laenge (helikale Stroemung)
+        for (uint z = 0u; z < Nz; z++) {{
+            for (uint x = 0u; x < Nx; x++) {{
+                const ulong idx = lbm.index(x, ymid_gap, z);
+                const float ux = lbm.u.x[idx];
+                const float uy = lbm.u.y[idx];
+                const float uz = lbm.u.z[idx];
+                vel_xz[z * Nx + x] = sqrtf(ux * ux + uy * uy + uz * uz) * u_scale;
+            }}
+        }}
+        // 4) Oeltroepfchen-Verteilung auswerten
         ulong c_rot = 0ull, c_gap = 0ull, c_stat = 0ull, c_slot = 0ull;
         const float y_rot_hi  = (float)y_gap0 + 0.25f * (float)(y_gap1 - y_gap0);
         const float y_stat_lo = (float)y_gap1 - 0.25f * (float)(y_gap1 - y_gap0);
@@ -416,6 +459,8 @@ void main_setup() {{
         if (FILE* f = fopen(fn, "wb")) {{ fwrite(vel_xy.data(), sizeof(float), vel_xy.size(), f); fclose(f); }}
         snprintf(fn, sizeof(fn), "%s/vel_yz_%04u.bin", outdir.c_str(), b);
         if (FILE* f = fopen(fn, "wb")) {{ fwrite(vel_yz.data(), sizeof(float), vel_yz.size(), f); fclose(f); }}
+        snprintf(fn, sizeof(fn), "%s/vel_xz_%04u.bin", outdir.c_str(), b);
+        if (FILE* f = fopen(fn, "wb")) {{ fwrite(vel_xz.data(), sizeof(float), vel_xz.size(), f); fclose(f); }}
         snprintf(fn, sizeof(fn), "%s/part_%04u.bin", outdir.c_str(), b);
         if (FILE* f = fopen(fn, "wb")) {{ fwrite(part_buf.data(), sizeof(float), part_buf.size(), f); fclose(f); }}
 
@@ -486,83 +531,79 @@ def _fig_to_b64(fig, dpi: int = 120) -> str:
     return base64.b64encode(buf.getvalue()).decode("ascii")
 
 
-def bilder_rendern_luftspalt(
-    ausgabe_dir: str,
-    params: dict[str, Any],
-    frames_dir: str,
-    charts_dir: str,
-    progress_cb=None,
-) -> dict[str, Any]:
-    """Rendert 2-Panel-Schnittbilder (Umfang-Radial + Taylor-Wirbel Axial-Radial) + Ölnebel-Tröpfchen,
-    erzeugt MP4-Animation und Kennwert-Zeitreihen-Chart."""
+def _render_luftspalt_frame_worker(job: dict[str, Any]) -> str:
+    """Rendert ein einzelnes Video-Einzelbild (2-Panel kompakt oder 4-Panel Full-HD Volllänge)."""
     import matplotlib
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
+    from matplotlib.collections import LineCollection
+    from matplotlib.gridspec import GridSpec
+
+    i = int(job["i"])
+    n_tot = int(job["n_tot"])
+    ausgabe_dir = job["ausgabe_dir"]
+    idx_s = job["idx_s"]
+    trail_idxs = job.get("trail_idxs") or []
+    params = job["params"]
+    zr = job["zr"]
+    fest = np.fromfile(job["fest_p"], dtype=np.uint8).reshape((int(params["ny"]), int(params["nx"]))) \
+        if os.path.isfile(job["fest_p"]) else np.zeros((int(params["ny"]), int(params["nx"])), dtype=np.uint8)
+    vmax_sec = float(job["vmax_sec"])
+    vxz_lo = float(job.get("vxz_lo", 0.0))
+    vxz_hi = float(job.get("vxz_hi", max(10.0, float(params["u_theta_ms"]))))
+    fp_out = job["fp_out"]
 
     nx, ny, nz = int(params["nx"]), int(params["ny"]), int(params["nz"])
     dx = float(params["dx_mm"])
     u_max_ref = max(10.0, float(params["u_theta_ms"]))
-    os.makedirs(frames_dir, exist_ok=True)
-    os.makedirs(charts_dir, exist_ok=True)
+    lx_mm, ly_mm, lz_mm = nx * dx, ny * dx, nz * dx
+    y_gap0_mm = int(params["ny_rotor"]) * dx
+    y_gap1_mm = (int(params["ny_rotor"]) + int(params["zellen_spalt"])) * dx
 
-    fest_p = os.path.join(ausgabe_dir, "fest_xy.bin")
-    fest = np.fromfile(fest_p, dtype=np.uint8).reshape((ny, nx)) if os.path.isfile(fest_p) else np.zeros((ny, nx), dtype=np.uint8)
+    vxy = np.fromfile(os.path.join(ausgabe_dir, f"vel_xy_{idx_s}.bin"), dtype=np.float32).reshape((ny, nx))
+    vyz_p = os.path.join(ausgabe_dir, f"vel_yz_{idx_s}.bin")
+    vyz = np.fromfile(vyz_p, dtype=np.float32).reshape((nz, ny)) if os.path.isfile(vyz_p) else np.zeros((nz, ny), dtype=np.float32)
+    vxz_p = os.path.join(ausgabe_dir, f"vel_xz_{idx_s}.bin")
+    has_vxz = os.path.isfile(vxz_p)
+    vxz = np.fromfile(vxz_p, dtype=np.float32).reshape((nz, nx)) if has_vxz else None
+    part_p = os.path.join(ausgabe_dir, f"part_{idx_s}.bin")
+    pts = np.fromfile(part_p, dtype=np.float32).reshape((-1, 3)) if os.path.isfile(part_p) else np.zeros((0, 3), dtype=np.float32)
+    trail_pts: list[np.ndarray] = []
+    for tidx in trail_idxs:
+        pp = os.path.join(ausgabe_dir, f"part_{tidx}.bin")
+        if os.path.isfile(pp):
+            trail_pts.append(np.fromfile(pp, dtype=np.float32).reshape((-1, 3)))
 
-    vel_xy_files = sorted(f for f in os.listdir(ausgabe_dir) if f.startswith("vel_xy_") and f.endswith(".bin"))
-    kw = {}
-    kw_p = os.path.join(ausgabe_dir, "kennwerte.json")
-    if os.path.isfile(kw_p):
-        with open(kw_p, encoding="utf-8") as f:
-            kw = json.load(f)
-    zr = kw.get("zeitreihe") or []
+    t_ms = zr[i]["t_ms"] if i < len(zr) else (i + 1) * float(params["dauer_ms"]) / max(1, n_tot)
+    full_cinema = has_vxz and (bool(params.get("ganze_laenge")) or lz_mm >= 40.0)
 
-    frame_paths: list[str] = []
-    last_b64 = ""
-    for i, fn in enumerate(vel_xy_files):
-        idx_s = fn[len("vel_xy_"):-4]
-        vxy = np.fromfile(os.path.join(ausgabe_dir, fn), dtype=np.float32).reshape((ny, nx))
-        vyz_p = os.path.join(ausgabe_dir, f"vel_yz_{idx_s}.bin")
-        vyz = np.fromfile(vyz_p, dtype=np.float32).reshape((nz, ny)) if os.path.isfile(vyz_p) else np.zeros((nz, ny), dtype=np.float32)
-        part_p = os.path.join(ausgabe_dir, f"part_{idx_s}.bin")
-        pts = np.fromfile(part_p, dtype=np.float32).reshape((-1, 3)) if os.path.isfile(part_p) else np.zeros((0, 3), dtype=np.float32)
-
-        t_ms = zr[i]["t_ms"] if i < len(zr) else (i + 1) * float(params["dauer_ms"]) / max(1, len(vel_xy_files))
-        fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(12.2, 4.6), dpi=125, gridspec_kw={"width_ratios": [1.35, 1.0]})
+    if not full_cinema:
+        # Kompaktes 2-Panel-Layout (schnell für kleine Axialfenster & Offline-Tests)
+        fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(12.2, 4.6), dpi=120, gridspec_kw={"width_ratios": [1.35, 1.0]})
         fig.patch.set_facecolor("#0f172a")
-
-        # Links: (x=Umfang, y=Radial) + Festkörper + Öltröpfchen
         ax1.set_facecolor("#0f172a")
         v_plot = np.ma.masked_where(fest > 0, vxy)
-        im1 = ax1.imshow(
-            v_plot, origin="lower", aspect="auto",
-            extent=[0, nx * dx, 0, ny * dx], cmap="inferno", vmin=0.0, vmax=u_max_ref,
-        )
-        # Rotor (grau-blau) & Statorzähne (dunkelgrau) überlagern
+        im1 = ax1.imshow(v_plot, origin="lower", aspect="auto", extent=[0, lx_mm, 0, ly_mm],
+                         cmap="inferno", vmin=0.0, vmax=u_max_ref)
         solid_rgba = np.zeros((ny, nx, 4), dtype=np.float32)
-        solid_rgba[fest == 1] = [0.28, 0.34, 0.42, 1.0]  # Stator
-        solid_rgba[fest == 2] = [0.15, 0.45, 0.72, 1.0]  # Rotor (drehend)
-        ax1.imshow(solid_rgba, origin="lower", aspect="auto", extent=[0, nx * dx, 0, ny * dx])
+        solid_rgba[fest == 1] = [0.28, 0.34, 0.42, 1.0]
+        solid_rgba[fest == 2] = [0.15, 0.45, 0.72, 1.0]
+        ax1.imshow(solid_rgba, origin="lower", aspect="auto", extent=[0, lx_mm, 0, ly_mm])
         if len(pts) > 0:
             sub = pts[:: max(1, len(pts) // 2500)]
             ax1.scatter(sub[:, 0] * dx, sub[:, 1] * dx, s=2.2, c="#fef08a", alpha=0.65, linewidths=0)
         cb1 = fig.colorbar(im1, ax=ax1, fraction=0.042, pad=0.02)
         cb1.set_label("|u| [m/s]", color="#cbd5e1", fontsize=8.5)
         cb1.ax.yaxis.set_tick_params(color="#cbd5e1", labelcolor="#cbd5e1", labelsize=7.5)
-        ax1.set_title(
-            f"Umfang × Radial (Rotor unten u={params['u_theta_ms']:.0f} m/s → Statornut oben)",
-            color="#f8fafc", fontsize=9.5, fontweight="bold",
-        )
+        ax1.set_title(f"Umfang × Radial (Rotor unten u={params['u_theta_ms']:.0f} m/s → Statornut oben)",
+                      color="#f8fafc", fontsize=9.5, fontweight="bold")
         ax1.set_xlabel("Umfang x [mm]", color="#cbd5e1", fontsize=8.5)
         ax1.set_ylabel("Radial y [mm]", color="#cbd5e1", fontsize=8.5)
         ax1.tick_params(colors="#cbd5e1", labelsize=8)
 
-        # Rechts: (z=Axial, y=Radial) Sekundärströmung / Taylor-Wirbel + Tröpfchen
         ax2.set_facecolor("#0f172a")
-        vmax_sec = max(2.0, float(np.percentile(vyz, 99.0)) if vyz.size else 5.0)
-        im2 = ax2.imshow(
-            vyz.T, origin="lower", aspect="auto",
-            extent=[0, nz * dx, 0, ny * dx], cmap="viridis", vmin=0.0, vmax=vmax_sec,
-        )
+        im2 = ax2.imshow(vyz.T, origin="lower", aspect="auto", extent=[0, lz_mm, 0, ly_mm],
+                         cmap="viridis", vmin=0.0, vmax=vmax_sec)
         if len(pts) > 0:
             sub = pts[:: max(1, len(pts) // 2500)]
             ax2.scatter(sub[:, 2] * dx, sub[:, 1] * dx, s=2.2, c="#fbbf24", alpha=0.6, linewidths=0)
@@ -573,20 +614,278 @@ def bilder_rendern_luftspalt(
         ax2.set_xlabel("Axial z [mm]", color="#cbd5e1", fontsize=8.5)
         ax2.set_ylabel("Radial y [mm]", color="#cbd5e1", fontsize=8.5)
         ax2.tick_params(colors="#cbd5e1", labelsize=8)
-
         fig.suptitle(
             f"FluidX3D Luftspalt + Ölnebel · {params['rpm']:.0f} 1/min · δ={params['spalt_mm']:.2f} mm · "
             f"Re={params['re_spalt']:.0f} · Ta={params['taylor']:.0f} · t={t_ms:.3f} ms",
             color="#f8fafc", fontsize=10.5, fontweight="bold", y=0.99,
         )
         fig.tight_layout(rect=[0, 0, 1, 0.94])
-        fp = os.path.join(frames_dir, f"frame_{i:04d}.png")
-        _save_png_atomic(fig, fp, dpi=120)
-        frame_paths.append(fp)
-        if i == len(vel_xy_files) - 1:
-            _save_png_atomic(fig, os.path.join(charts_dir, "fx3d_luftspalt_feld.png"), dpi=130)
-            last_b64 = _fig_to_b64(fig, dpi=120)
+        _save_png_atomic(fig, fp_out, dpi=120)
         plt.close(fig)
+        return fp_out
+
+    # ── 4-PANEL FULL-HD ENGINEERING CINEMA (1920×1080 · GESAMTE STATORLÄNGE!) ─
+    fig = plt.figure(figsize=(16.0, 9.0), dpi=120)  # exakt 1920 × 1080 px!
+    fig.patch.set_facecolor("#090e1a")
+    gs = GridSpec(3, 2, figure=fig, height_ratios=[1.05, 1.22, 1.13], width_ratios=[1.15, 1.0],
+                  left=0.052, right=0.965, top=0.875, bottom=0.058, hspace=0.38, wspace=0.16)
+
+    ax_axr = fig.add_subplot(gs[0, :])   # Oben vollbreit: Volle Axiallänge (z=0..150 mm) × Radial (y)
+    ax_unw = fig.add_subplot(gs[1, :])   # Mitte vollbreit: Abgewickelter Luftspalt (z=0..150 mm) × Umfang (x)
+    ax_xy  = fig.add_subplot(gs[2, 0])   # Unten links: Querschnitt Umfang × Radial (2 Statornuten)
+    ax_tel = fig.add_subplot(gs[2, 1])   # Unten rechts: Live-Telemetrie mit wanderndem Zeitcursor
+
+    # Animierte Rotor-Bewegungsphase (zeigt die echte Drehung bei 16.000 1/min!)
+    rot_shift_mm = (t_ms * 1e-3 * float(params["u_theta_ms"]) * 1e3) % max(4.0, lx_mm / 6.0)
+    step_p = max(1, len(pts) // 2600)
+    sub = pts[::step_p] if len(pts) > 0 else pts
+    sub_trails = [tp[::step_p] for tp in trail_pts if len(tp) == len(pts)]
+
+    # ── PANEL 1: GESAMTE AXIALLÄNGE (z = 0..150 mm) × RADIAL (Schnitt mitten durch Statornut 1) ─
+    ax_axr.set_facecolor("#0f172a")
+    im_ax = ax_axr.imshow(vyz.T, origin="lower", aspect="auto",
+                          extent=[0.0, lz_mm, 0.0, ly_mm], cmap="plasma", vmin=0.0, vmax=vmax_sec)
+    # Rotor unten (drehend) & Statornut-Kopf ganz oben (stehend)
+    ax_axr.axhspan(0.0, y_gap0_mm, facecolor="#1d4ed8", alpha=0.92, zorder=3)
+    ax_axr.axhspan(ly_mm - 2.0 * dx, ly_mm, facecolor="#334155", alpha=0.92, zorder=3)
+    ax_axr.axhline(y_gap0_mm, color="#60a5fa", lw=1.1, zorder=4)
+    ax_axr.axhline(y_gap1_mm, color="#94a3b8", lw=0.9, ls="--", zorder=4)
+    # Animierte Rotor-Bewegungsmarken am unteren Rand (visualisieren Rotation)
+    tick_z = np.arange((i * 1.4) % 8.0, lz_mm, 8.0)
+    ax_axr.scatter(tick_z, np.full_like(tick_z, y_gap0_mm * 0.5), s=10, marker=">", c="#93c5fd", alpha=0.88, zorder=5)
+    if len(sub) > 0:
+        ax_axr.scatter(sub[:, 2] * dx, sub[:, 1] * dx, s=2.6, c="#fde047", alpha=0.78, linewidths=0, zorder=6)
+    cb_ax = fig.colorbar(im_ax, ax=ax_axr, fraction=0.018, pad=0.01)
+    cb_ax.set_label("√(u_r²+u_z²) [m/s]", color="#cbd5e1", fontsize=8.0)
+    cb_ax.ax.yaxis.set_tick_params(color="#cbd5e1", labelcolor="#cbd5e1", labelsize=7.2)
+    ax_axr.set_title(
+        f"1 · VOLLE STATORLÄNGE (z = 0 … {lz_mm:.0f} mm · DE → NDE · Schnitt durch Statornut 1): Axial-Durchströmung, Taylor-Wirbel & Öltröpfchen",
+        color="#f8fafc", fontsize=9.4, fontweight="bold", loc="left", pad=5,
+    )
+    ax_axr.set_ylabel("Radial y [mm]", color="#cbd5e1", fontsize=8.3)
+    ax_axr.set_xlim(0.0, lz_mm)
+    ax_axr.set_ylim(0.0, ly_mm)
+    ax_axr.tick_params(colors="#cbd5e1", labelsize=7.8)
+    ax_axr.text(2.0, y_gap0_mm * 0.48, "ROTOR (drehend)", color="#eff6ff", fontsize=6.7, fontweight="bold", va="center", zorder=7)
+    ax_axr.text(2.0, ly_mm - 0.14 * (ly_mm - y_gap1_mm), "STATORNUT-ÖFFNUNG (stehend)", color="#e2e8f0",
+                fontsize=6.7, fontweight="bold", va="top",
+                bbox={"boxstyle": "round,pad=0.16", "facecolor": "#0f172a", "edgecolor": "none", "alpha": 0.72}, zorder=7)
+
+    # ── PANEL 2: ABGEWICKELTER LUFTSPALT ÜBER VOLLE 150 mm (z × x) + HELIKALE ÖLNEBEL-KOMETEN ─
+    ax_unw.set_facecolor("#0f172a")
+    im_unw = ax_unw.imshow(vxz.T, origin="lower", aspect="auto",
+                           extent=[0.0, lz_mm, 0.0, lx_mm], cmap="inferno", vmin=vxz_lo, vmax=vxz_hi)
+    # Statornutschlitz-Längskanten als gestrichelte Führungslinien über die vollen 150 mm
+    pitch_mm = lx_mm / max(1, int(params["n_nuten"]))
+    open_mm = float(params["nut_oeffnung_mm"])
+    for k_sl in range(int(params["n_nuten"])):
+        xm = (k_sl + 0.5) * pitch_mm
+        ax_unw.axhline(xm - open_mm / 2.0, color="#38bdf8", lw=0.95, ls="--", alpha=0.72, zorder=3)
+        ax_unw.axhline(xm + open_mm / 2.0, color="#38bdf8", lw=0.95, ls="--", alpha=0.72, zorder=3)
+        ax_unw.text(lz_mm - 1.8, xm, f"Statornut {k_sl+1}", ha="right", va="center",
+                    fontsize=6.8, fontweight="bold", color="#7dd3fc",
+                    bbox={"boxstyle": "round,pad=0.14", "facecolor": "#0f172a", "edgecolor": "none", "alpha": 0.72}, zorder=7)
+
+    # Leuchtende Öltröpfchen + mehrstufige helikale Kometenschweife (Vorbilder -> Jetzt!)
+    step_com = max(1, len(pts) // 1300)
+    com_now = pts[::step_com] if len(pts) > 0 else pts
+    com_trails = [tp[::step_com] for tp in trail_pts if len(tp) == len(pts)]
+    if len(com_now) > 0:
+        chain = com_trails + [com_now]
+        n_links = len(chain) - 1
+        for k_l in range(n_links):
+            p0, p1 = chain[k_l], chain[k_l + 1]
+            dz_p = np.abs(p1[:, 2] - p0[:, 2])
+            dx_p = np.abs(p1[:, 0] - p0[:, 0])
+            ok_tr = (dz_p < nz * 0.20) & (dx_p < nx * 0.25)
+            idx_tr = np.where(ok_tr)[0]
+            if len(idx_tr) > 0:
+                segs = np.stack([
+                    np.column_stack([p0[idx_tr, 2] * dx, p0[idx_tr, 0] * dx]),
+                    np.column_stack([p1[idx_tr, 2] * dx, p1[idx_tr, 0] * dx]),
+                ], axis=1)
+                frac_a = 0.22 + 0.52 * ((k_l + 1) / max(1, n_links))
+                lw_a = 0.55 + 0.65 * ((k_l + 1) / max(1, n_links))
+                ax_unw.add_collection(LineCollection(segs, colors="#fbbf24", linewidths=lw_a, alpha=frac_a, zorder=5))
+        ax_unw.scatter(com_now[:, 2] * dx, com_now[:, 0] * dx, s=3.4, c="#fef9c3", alpha=0.88, linewidths=0, zorder=6)
+
+    cb_unw = fig.colorbar(im_unw, ax=ax_unw, fraction=0.018, pad=0.01)
+    cb_unw.set_label("|u| Spaltmitte [m/s]", color="#cbd5e1", fontsize=8.0)
+    cb_unw.ax.yaxis.set_tick_params(color="#cbd5e1", labelcolor="#cbd5e1", labelsize=7.2)
+    ax_unw.set_title(
+        f"2 · ABGEWICKELTER LUFTSPALT ({lz_mm:.0f} mm × {lx_mm:.1f} mm · {params['n_nuten']} Statornuten): Helikale Öltröpfchen-Bahnen (u_θ={params['u_theta_ms']:.0f} m/s, u_ax={params['u_axial_ms']:.0f} m/s)",
+        color="#f8fafc", fontsize=9.4, fontweight="bold", loc="left", pad=5,
+    )
+    ax_unw.set_xlabel("Axialposition z [mm]   (Antriebsseite DE = 0 mm  →  Nicht-Antriebsseite NDE = " + f"{lz_mm:.0f} mm)",
+                      color="#cbd5e1", fontsize=8.3)
+    ax_unw.set_ylabel("Umfang x [mm]", color="#cbd5e1", fontsize=8.3)
+    ax_unw.set_xlim(0.0, lz_mm)
+    ax_unw.set_ylim(0.0, lx_mm)
+    ax_unw.tick_params(colors="#cbd5e1", labelsize=7.8)
+
+    # ── PANEL 3: QUERSCHNITT UMFANG × RADIAL (2 Statornutschlitze + drehender Rotor) ─
+    ax_xy.set_facecolor("#0f172a")
+    v_plot = np.ma.masked_where(fest > 0, vxy)
+    im_xy = ax_xy.imshow(v_plot, origin="lower", aspect="auto",
+                         extent=[0.0, lx_mm, 0.0, ly_mm], cmap="inferno", vmin=0.0, vmax=u_max_ref)
+    solid_rgba = np.zeros((ny, nx, 4), dtype=np.float32)
+    solid_rgba[fest == 1] = [0.24, 0.30, 0.38, 1.0]
+    solid_rgba[fest == 2] = [0.14, 0.42, 0.72, 1.0]
+    ax_xy.imshow(solid_rgba, origin="lower", aspect="auto", extent=[0.0, lx_mm, 0.0, ly_mm])
+    # Animierte Rotor-Pfeile (zeigen Umfangsbewegung nach rechts!)
+    rx_ticks = np.arange(rot_shift_mm, lx_mm, max(3.5, lx_mm / 6.0))
+    ax_xy.scatter(rx_ticks, np.full_like(rx_ticks, y_gap0_mm * 0.5), s=18, marker=">", c="#bae6fd", alpha=0.92, zorder=5)
+    if len(pts) > 0:
+        z_mm_all = pts[:, 2] * dx
+        near = pts[np.abs(z_mm_all - lz_mm * 0.5) <= max(10.0, lz_mm * 0.12)]
+        if len(near) > 1800:
+            near = near[::max(1, len(near) // 1800)]
+        ax_xy.scatter(near[:, 0] * dx, near[:, 1] * dx, s=3.4, c="#fef08a", alpha=0.80, linewidths=0, zorder=6)
+    cb_xy = fig.colorbar(im_xy, ax=ax_xy, fraction=0.036, pad=0.02)
+    cb_xy.set_label("|u| [m/s]", color="#cbd5e1", fontsize=8.0)
+    cb_xy.ax.yaxis.set_tick_params(color="#cbd5e1", labelcolor="#cbd5e1", labelsize=7.2)
+    ax_xy.set_title("3 · QUERSCHNITT (z = L/2): Couette-Profil & Einwirbelung in Statornuten",
+                    color="#f8fafc", fontsize=9.2, fontweight="bold", loc="left", pad=5)
+    ax_xy.set_xlabel("Umfang x [mm]", color="#cbd5e1", fontsize=8.2)
+    ax_xy.set_ylabel("Radial y [mm]", color="#cbd5e1", fontsize=8.2)
+    ax_xy.tick_params(colors="#cbd5e1", labelsize=7.8)
+
+    # ── PANEL 4: LIVE-TELEMETRIE MIT WANDERNDEM ZEITCURSOR ──────────────────
+    ax_tel.set_facecolor("#0f172a")
+    if zr:
+        ts_all = [r["t_ms"] for r in zr]
+        ts_cur = ts_all[: i + 1]
+        ax_tel.plot(ts_all, [r["rotor_pct"] for r in zr], color="#38bdf8", lw=0.8, alpha=0.25)
+        ax_tel.plot(ts_all, [r["spalt_pct"] for r in zr], color="#4ade80", lw=0.8, alpha=0.25)
+        ax_tel.plot(ts_all, [r["stator_pct"] for r in zr], color="#fbbf24", lw=0.8, alpha=0.25)
+        ax_tel.plot(ts_all, [r["slot_pct"] for r in zr], color="#f87171", lw=0.8, alpha=0.25)
+
+        ax_tel.plot(ts_cur, [r["rotor_pct"] for r in zr[: i + 1]], color="#38bdf8", lw=2.0, label="Rotornah (0–25 %)")
+        ax_tel.plot(ts_cur, [r["spalt_pct"] for r in zr[: i + 1]], color="#4ade80", lw=2.0, label="Spaltmitte (25–75 %)")
+        ax_tel.plot(ts_cur, [r["stator_pct"] for r in zr[: i + 1]], color="#fbbf24", lw=2.2, label="Statorwand (75–100 %)")
+        ax_tel.plot(ts_cur, [r["slot_pct"] for r in zr[: i + 1]], color="#f87171", lw=2.2, label="In Statornutschlitz")
+        ax_tel.axvline(t_ms, color="#f8fafc", lw=1.2, ls="--", alpha=0.85, zorder=5)
+
+        cur = zr[min(i, len(zr) - 1)]
+        ax_tel.text(
+            0.02, 0.96,
+            f"t = {t_ms:.3f} ms  |  u_θ = {cur['u_mean_ms']:.1f} m/s  |  |u_r| = {cur['v_taylor_ms']:.2f} m/s\n"
+            f"Tröpfchen: Statorwand {cur['stator_pct']:.1f} % · Nutschlitz {cur['slot_pct']:.1f} %",
+            transform=ax_tel.transAxes, ha="left", va="top",
+            fontsize=7.5, fontweight="bold", color="#f8fafc",
+            bbox={"boxstyle": "round,pad=0.28", "facecolor": "#1e293b", "edgecolor": "#38bdf8", "lw": 0.9}, zorder=8,
+        )
+        y_hi = max(84.0, max(r["spalt_pct"] for r in zr) * 1.42)
+        ax_tel.set_xlim(0.0, max(ts_all[-1], 0.1))
+        ax_tel.set_ylim(0.0, y_hi)
+        ax_tel.legend(loc="center right", bbox_to_anchor=(0.99, 0.42), ncol=2, frameon=True,
+                      facecolor="#1e293b", edgecolor="#334155", labelcolor="#e2e8f0", fontsize=7.1)
+    ax_tel.grid(True, ls=":", color="#334155", alpha=0.65)
+    ax_tel.set_title("4 · LIVE-KENNWERTE: Zentrifugal-Abscheidung der Öltröpfchen",
+                     color="#f8fafc", fontsize=9.2, fontweight="bold", loc="left", pad=5)
+    ax_tel.set_xlabel("Simulationszeit t [ms]", color="#cbd5e1", fontsize=8.2)
+    ax_tel.set_ylabel("Öltröpfchen-Anteil [%]", color="#cbd5e1", fontsize=8.2)
+    ax_tel.tick_params(colors="#cbd5e1", labelsize=7.8)
+
+    # ── TOP-KOPFZEILE (sauber über Panel 1, garantiert 0 Überlappung!) ──────
+    fig.text(
+        0.5, 0.974,
+        f"FluidX3D GPU-LBM · Luftspalt über gesamte Motorlänge ({lz_mm:.0f} mm) + Ölnebel ({params['n_partikel']:,} Tröpfchen)",
+        ha="center", va="top", color="#f8fafc", fontsize=13.0, fontweight="bold",
+    )
+    fig.text(
+        0.5, 0.938,
+        f"n = {params['rpm']:.0f} 1/min · u_θ = {params['u_theta_ms']:.1f} m/s · δ = {params['spalt_mm']:.2f} mm · "
+        f"Re = {params['re_spalt']:.0f} · Ta = {params['taylor']:.0f} · {params['nx']}×{params['ny']}×{params['nz']} "
+        f"({params['zellen']/1e6:.1f} Mio. Zellen, {params['vram_mb']:.0f} MB VRAM) · Frame {i+1}/{n_tot} · t = {t_ms:.3f} ms",
+        ha="center", va="top", color="#94a3b8", fontsize=8.8,
+    )
+
+    _save_png_atomic(fig, fp_out, dpi=120)
+    plt.close(fig)
+    return fp_out
+
+
+def bilder_rendern_luftspalt(
+    ausgabe_dir: str,
+    params: dict[str, Any],
+    frames_dir: str,
+    charts_dir: str,
+    progress_cb=None,
+) -> dict[str, Any]:
+    """Rendert Schnittbilder / Full-HD-Volllängen-Frames parallel, erzeugt H.264-MP4,
+    kompaktes animiertes GIF und Kennwert-Zeitreihen-Chart."""
+    from concurrent.futures import ProcessPoolExecutor
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+
+    nx, ny, nz = int(params["nx"]), int(params["ny"]), int(params["nz"])
+    os.makedirs(frames_dir, exist_ok=True)
+    os.makedirs(charts_dir, exist_ok=True)
+
+    fest_p = os.path.join(ausgabe_dir, "fest_xy.bin")
+    vel_xy_files = sorted(f for f in os.listdir(ausgabe_dir) if f.startswith("vel_xy_") and f.endswith(".bin"))
+    kw = {}
+    kw_p = os.path.join(ausgabe_dir, "kennwerte.json")
+    if os.path.isfile(kw_p):
+        with open(kw_p, encoding="utf-8") as f:
+            kw = json.load(f)
+    zr = kw.get("zeitreihe") or []
+
+    # Konstante Farbskalen über alle Frames (verhindert Flackern + maximaler Kontrast im Nut-Nachlauf!)
+    vmax_sec = 5.0
+    vxz_lo = max(0.0, float(params["u_theta_ms"]) * 0.28)
+    vxz_hi = max(10.0, float(params["u_theta_ms"]) * 0.78)
+    if vel_xy_files:
+        probe_idx = vel_xy_files[max(0, (len(vel_xy_files) * 2) // 3)][len("vel_xy_"):-4]
+        probe_p = os.path.join(ausgabe_dir, f"vel_yz_{probe_idx}.bin")
+        if os.path.isfile(probe_p):
+            probe = np.fromfile(probe_p, dtype=np.float32)
+            if probe.size:
+                vmax_sec = max(3.0, float(np.percentile(probe, 98.5)))
+        pxz_p = os.path.join(ausgabe_dir, f"vel_xz_{probe_idx}.bin")
+        if os.path.isfile(pxz_p):
+            pxz = np.fromfile(pxz_p, dtype=np.float32)
+            if pxz.size:
+                p_lo = float(np.percentile(pxz, 2.0))
+                p_hi = float(np.percentile(pxz, 98.5))
+                if p_hi - p_lo > 2.0:
+                    vxz_lo, vxz_hi = max(0.0, p_lo - 2.0), p_hi + 2.0
+
+    jobs = []
+    idx_list = [fn[len("vel_xy_"):-4] for fn in vel_xy_files]
+    for i, idx_s in enumerate(idx_list):
+        t_start = max(0, i - 3)
+        jobs.append({
+            "i": i,
+            "n_tot": len(idx_list),
+            "ausgabe_dir": ausgabe_dir,
+            "idx_s": idx_s,
+            "trail_idxs": idx_list[t_start:i],
+            "params": params,
+            "zr": zr,
+            "fest_p": fest_p,
+            "vmax_sec": vmax_sec,
+            "vxz_lo": vxz_lo,
+            "vxz_hi": vxz_hi,
+            "fp_out": os.path.join(frames_dir, f"frame_{i:04d}.png"),
+        })
+
+    frame_paths: list[str] = []
+    if len(jobs) >= 6:
+        workers = max(2, min(8, os.cpu_count() or 4))
+        with ProcessPoolExecutor(max_workers=workers) as ex:
+            frame_paths = list(ex.map(_render_luftspalt_frame_worker, jobs))
+    else:
+        frame_paths = [_render_luftspalt_frame_worker(j) for j in jobs]
+
+    last_b64 = ""
+    if frame_paths:
+        last_fp = frame_paths[-1]
+        shutil.copy2(last_fp, os.path.join(charts_dir, "fx3d_luftspalt_feld.png"))
+        with open(last_fp, "rb") as f_img:
+            last_b64 = base64.b64encode(f_img.read()).decode("ascii")
 
     # Zeitreihen-Kennwert-Chart
     chart_b64 = ""
@@ -610,7 +909,8 @@ def bilder_rendern_luftspalt(
         a2.grid(True, ls=":", alpha=0.6); a2.legend(fontsize=8)
 
         fig.suptitle(
-            f"FluidX3D Luftspalt-Kennwerte · {params['rpm']:.0f} 1/min · P_Windage(Luft, ref) ≈ {params['p_wind_luft_W']:.0f} W",
+            f"FluidX3D Luftspalt-Kennwerte ({params['axial_fenster_mm']:.0f} mm) · "
+            f"{params['rpm']:.0f} 1/min · P_Windage(Luft, ref) ≈ {params['p_wind_luft_W']:.0f} W",
             fontsize=10.5, fontweight="bold",
         )
         fig.tight_layout(rect=[0, 0, 1, 0.94])
@@ -618,30 +918,74 @@ def bilder_rendern_luftspalt(
         chart_b64 = _fig_to_b64(fig, dpi=120)
         plt.close(fig)
 
-    # Optional MP4 via ffmpeg
+    # H.264 Full-HD MP4 + optionales kompaktes animiertes GIF via ffmpeg
     video_path = None
+    gif_path = None
     ffmpeg = shutil.which("ffmpeg")
     if ffmpeg and len(frame_paths) >= 2:
+        fps_v = int(params.get("fps") or 24)
         mp4 = os.path.join(os.path.dirname(frames_dir), "anim.mp4")
         try:
             r = subprocess.run(
-                [ffmpeg, "-y", "-framerate", str(int(params.get("fps") or 10)),
+                [ffmpeg, "-y", "-framerate", str(fps_v),
                  "-i", os.path.join(frames_dir, "frame_%04d.png"),
                  "-vf", "pad=ceil(iw/2)*2:ceil(ih/2)*2",
-                 "-c:v", "libx264", "-pix_fmt", "yuv420p", mp4],
-                stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=60,
+                 "-c:v", "libx264", "-crf", "18", "-preset", "medium",
+                 "-movflags", "+faststart", "-pix_fmt", "yuv420p", mp4],
+                stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=120,
             )
             if r.returncode == 0 and os.path.isfile(mp4):
                 video_path = mp4
+                shutil.copy2(mp4, os.path.join(charts_dir, "fx3d_luftspalt_video.mp4"))
         except Exception:
             video_path = None
+
+        # Kompaktes animiertes GIF (840 px breit, 12 fps, <= 4 MB) für direkte Doku-/README-Vorschau
+        if len(frame_paths) >= 8:
+            gif_out = os.path.join(charts_dir, "fx3d_luftspalt_oelnebel.gif")
+            pal_p = os.path.join(frames_dir, "_palette.png")
+            fps_g = min(12, fps_v)
+            try:
+                r1 = subprocess.run(
+                    [ffmpeg, "-y", "-framerate", str(fps_v),
+                     "-i", os.path.join(frames_dir, "frame_%04d.png"),
+                     "-vf", f"fps={fps_g},scale=840:-1:flags=lanczos,palettegen=max_colors=96:stats_mode=diff",
+                     pal_p],
+                    stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=90,
+                )
+                if r1.returncode == 0 and os.path.isfile(pal_p):
+                    r2 = subprocess.run(
+                        [ffmpeg, "-y", "-framerate", str(fps_v),
+                         "-i", os.path.join(frames_dir, "frame_%04d.png"),
+                         "-i", pal_p,
+                         "-lavfi", f"fps={fps_g},scale=840:-1:flags=lanczos[x];[x][1:v]paletteuse=dither=bayer:bayer_scale=3",
+                         gif_out],
+                        stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=90,
+                    )
+                    if r2.returncode == 0 and os.path.isfile(gif_out):
+                        gif_path = gif_out
+            except Exception:
+                gif_path = None
+            finally:
+                if os.path.exists(pal_p):
+                    try:
+                        os.remove(pal_p)
+                    except OSError:
+                        pass
+
+    charts_out = ["charts/fx3d_luftspalt_feld.png", "charts/fx3d_luftspalt_kennwerte.png"]
+    if video_path:
+        charts_out.append("charts/fx3d_luftspalt_video.mp4")
+    if gif_path:
+        charts_out.append("charts/fx3d_luftspalt_oelnebel.gif")
 
     return {
         "n_frames": len(frame_paths),
         "video_path": video_path,
+        "gif_path": gif_path,
         "feld_b64": last_b64,
         "chart_b64": chart_b64,
-        "charts": ["charts/fx3d_luftspalt_feld.png", "charts/fx3d_luftspalt_kennwerte.png"],
+        "charts": charts_out,
         "metrics": kw,
     }
 

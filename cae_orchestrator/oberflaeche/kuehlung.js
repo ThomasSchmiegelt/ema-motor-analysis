@@ -779,15 +779,20 @@ async function fx3dDeleteSaved(rid) {
 let _fx3dLsKostenTimer = null;
 function _fx3dLsCfg() {
   const v = (id, d) => { const el = document.getElementById(id); return el ? (+el.value || d) : d; };
-  return {
+  const voll = !!(document.getElementById('fx3d_ls_voll') && document.getElementById('fx3d_ls_voll').checked);
+  const cfg = {
     rpm: v('fx3d_ls_rpm', 16000),
-    zellen_spalt: v('fx3d_ls_zspalt', 12),
     n_nuten: v('fx3d_ls_nuten', 2),
-    axial_fenster_mm: v('fx3d_ls_axial', 14),
-    u_axial_ms: v('fx3d_ls_uax', 2),
-    n_partikel: v('fx3d_ls_part', 6000),
-    dauer_ms: v('fx3d_ls_dauer', 1.2),
+    ganze_laenge: voll,
   };
+  if (!voll) {
+    cfg.zellen_spalt = v('fx3d_ls_zspalt', 12);
+    cfg.axial_fenster_mm = v('fx3d_ls_axial', 14);
+    cfg.u_axial_ms = v('fx3d_ls_uax', 2);
+    cfg.n_partikel = v('fx3d_ls_part', 6000);
+    cfg.dauer_ms = v('fx3d_ls_dauer', 1.2);
+  }
+  return cfg;
 }
 function _fx3dLsKosten() {
   clearTimeout(_fx3dLsKostenTimer);
