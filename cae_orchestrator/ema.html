@@ -119,16 +119,23 @@
        „das Studio wird nur im oberen Drittel eingeblendet". Wer hier einen
        vierten Kopf anhaengt: in JEDE der drei Regeln. */
     #panel-agent,#panel-agent-hermes,#panel-agent-studio,
-    #panel-axial{height:100%;flex-direction:column}
+    #panel-axial,#panel-sketch,#panel-platine,#panel-wissen{height:100%;flex-direction:column}
     #panel-agent.active,#panel-agent-hermes.active,
-    #panel-agent-studio.active,#panel-axial.active{display:flex}
+    #panel-agent-studio.active,#panel-axial.active,
+    #panel-sketch.active,#panel-platine.active,#panel-wissen.active{display:flex}
     #panel-axial .agent-leiste,
+    #panel-sketch .agent-leiste,
+    #panel-platine .agent-leiste,
+    #panel-wissen .agent-leiste,
     #panel-agent .agent-leiste,
     #panel-agent-hermes .agent-leiste,
-    #panel-agent-studio .agent-leiste{display:flex;align-items:center;gap:10px;flex:0 0 auto;
+    #panel-agent-studio .agent-leiste{display:flex;align-items:center;gap:10px;flex:0 0 auto;flex-wrap:wrap;
                                padding:6px 12px;background:#22272e;border-bottom:1px solid var(--brd);
                                font-size:.78rem;color:#8aa}
     #panel-axial iframe,
+    #panel-sketch iframe,
+    #panel-platine iframe,
+    #panel-wissen iframe,
     #panel-agent iframe,
     #panel-agent-hermes iframe,
     #panel-agent-studio iframe{flex:1;width:100%;border:0;display:block;min-height:0}
@@ -272,6 +279,9 @@
     <button class="tab-btn"        id="tbtn-jobs"    onclick="switchTab('jobs')">⏳ Jobs<span id="jobs-badge" style="display:none;margin-left:5px;background:#e67e22;color:#fff;border-radius:9px;padding:0 6px;font-size:.68rem"></span></button>
     <button class="tab-btn"        id="tbtn-results" onclick="switchTab('results')" disabled>📊 FEM-Ergebnisse</button>
     <button class="tab-btn"        id="tbtn-compare" onclick="switchTab('compare')">⚖ Vergleich</button>
+    <button class="tab-btn"        id="tbtn-sketch"  onclick="switchTab('sketch')">✏️ 3D-Sketch</button>
+    <button class="tab-btn"        id="tbtn-platine" onclick="switchTab('platine')">🔌 Platine</button>
+    <button class="tab-btn"        id="tbtn-wissen"  onclick="switchTab('wissen')">🕸 Wissen</button>
     <button class="tab-btn"        id="tbtn-agent"   onclick="switchTab('agent')">🤖 PI</button>
     <button class="tab-btn"        id="tbtn-agenth"  onclick="switchTab('agenth')">🪽 Hermes</button>
     <button class="tab-btn"        id="tbtn-studio"  onclick="switchTab('studio')">📱 Studio</button>
@@ -611,6 +621,25 @@
     </div>
   </div>
   <div id="brk-knoten" class="brk" hidden style="display:block"></div>
+  <details style="margin-bottom:10px;background:#1a2028;border:1px solid #2e3a4a;border-radius:6px;padding:7px 11px;font-size:.75rem;color:#b8c8d8">
+    <summary style="cursor:pointer;color:#7db9e8;font-weight:600">📐 Richtwerte: Magnettaschen &amp; Statornuten (Blechpaket · IEC 60404-8-4 / 60664-1)</summary>
+    <div style="margin-top:8px;line-height:1.55;display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:10px">
+      <div>
+        <b>Magnettaschen (IPM-Rotor):</b><br>
+        • Außensteg <b>0,8–2,0 mm</b> (High-Speed 1,0–1,8 mm); Mittelsteg 1,0–2,5 mm; unter 0,8 mm Stanz-/Schnittkantengrenze.<br>
+        • Eckradien <b>r ≥ 0,5–1,5 mm</b> (r/a ≈ 0,5–1,0) in seitlichen Lufttaschen gegen Kerbspannung K<sub>t</sub>.<br>
+        • Klebespalt <b>0,05–0,20 mm/Seite</b>, Stanz-Federlaschen + Entlastungsnut + wärmeleitfähiges Epoxid (λ &gt; 0,3 W/(m·K)).<br>
+        • Paketieren: <b>Backlack</b> für High-Speed (Stanzpaketieren nie im dünnen Steg!).
+      </div>
+      <div>
+        <b>Statornuten &amp; Blechpaket:</b><br>
+        • <b>Hairpin:</b> parallelflankig/offen, k<sub>cu</sub> 60–75 %, 4–8 Lagen gegen AC-Verluste, SMC-Nutkeil oder Schrägung gegen Rastmoment.<br>
+        • <b>Runddraht:</b> halbgeschlossen (b<sub>0</sub> ≈ 2–4·δ, h<sub>0</sub> ≈ 0,5–1,5 mm), k<sub>cu</sub> 35–45 %, Nutgrundradius ≥ 0,5–1,5 mm.<br>
+        • Zähne &lt; 4 mm leiden stark unter Schnittkantenschädigung (0,5–2 mm bei NO20/NO27); Nutisolation 0,18–0,35 mm + 2–5 mm Kriechstrecke (800 V SiC).<br>
+        <a href="/doku/blechpaket" target="_blank" rel="noopener" style="color:#7db9e8">↗ Vollständiges 4-Säulen-Dossier öffnen</a>
+      </div>
+    </div>
+  </details>
   <div class="panel-grid">
 
   <!-- 1. Hauptabmessungen -->
@@ -4421,6 +4450,65 @@
   <iframe id="agent-rahmen-studio" title="Studio-Agent" allow="display-capture"></iframe>
 </div>
 
+<!-- ════════ TAB: 3D-Sketch (sketch-to-prompt auf :8765) ═════════════════════ -->
+<div class="tab-panel" id="panel-sketch">
+  <div class="agent-leiste">
+    <span><b>✏️ 3D-Sketch</b> (<code>sketch-to-prompt</code>)</span>
+    <span id="sketch_status" style="font-weight:600">prüfe…</span>
+    <button onclick="sketchBridgeStart('sketch')" style="width:auto;padding:4px 9px;font-size:.73rem;background:#2e6b4a">▶ Starten</button>
+    <button onclick="sketchBridgeExportMotor()" style="width:auto;padding:4px 10px;font-size:.73rem;background:#2c5d8a" title="Exportiert Stator, Rotor, Magnete, Wicklung &amp; Welle des aktiven Projekts als 3D-STLs">⚡ Aktiven Motor als 3D-STL übergeben</button>
+    <button onclick="sketchBridgeAdopt('sketch')" style="width:auto;padding:4px 10px;font-size:.73rem;background:#5a4a7a" title="Kopiert die zuletzt gespeicherte 3D-Skizze (sketch.png + prompt.md + sketch.json) ins aktive Projekt">📥 Skizze ins Projekt</button>
+    <span id="sketch_msg" style="font-size:.73rem;color:#9cd"></span>
+    <span style="flex:1"></span>
+    <a id="sketch_open_ext" href="http://127.0.0.1:8765/" target="_blank" rel="noopener"
+       style="color:#7db9e8;text-decoration:none">↗ neues Fenster</a>
+    <a href="#" onclick="sketchBridgeReload('sketch');return false;"
+       style="color:#7db9e8;text-decoration:none">⟳ neu laden</a>
+  </div>
+  <iframe id="sketch-rahmen" title="3D Sketch-to-Prompt"></iframe>
+</div>
+
+<!-- ════════ TAB: Platinendesigner (platine-designer auf :8765/designer) ═════ -->
+<div class="tab-panel" id="panel-platine">
+  <div class="agent-leiste">
+    <span><b>🔌 Platinendesigner</b> (KiCad 9/10 · Rohr-Anordnung · V-Modell)</span>
+    <span id="platine_status" style="font-weight:600">prüfe…</span>
+    <button onclick="sketchBridgeStart('platine')" style="width:auto;padding:4px 9px;font-size:.73rem;background:#2e6b4a">▶ Starten</button>
+    <span id="platine_motor_ctx" style="font-size:.72rem;color:#cde;background:#18202a;border:1px solid #334;padding:2px 7px;border-radius:4px"></span>
+    <select id="platine_layout_mode" title="Anordnung der 3 Inverter-Platinen"
+            style="background:#0f0f1a;border:1px solid #444;color:#eee;padding:3px 6px;border-radius:4px;font-size:.72rem">
+      <option value="tube_radial" selected>Rohr um Motor</option>
+      <option value="linear">Gehäuse (Linear)</option>
+      <option value="stack">Stapel</option>
+    </select>
+    <button onclick="sketchBridgeBuildInverter()" style="width:auto;padding:4px 10px;font-size:.73rem;background:#8e44ad;font-weight:600" title="Erzeugt aus dem aktiven Motor automatisch eine 3-Phasen-B6-Leistungselektronik (HV-ZK, SiC-Brücke U/V/W, FOC-Controller, V-Modell) im Platinendesigner">⚡ Leistungselektronik bauen</button>
+    <button onclick="sketchBridgeCopyMotorContext()" style="width:auto;padding:4px 9px;font-size:.73rem;background:#2c5d8a" title="Kopiert Spannung, Strom, Stator-Ø und Polzahl des aktiven Motors für Inverter-/Sensor-Platinen">📋 Motor-Kontext</button>
+    <button onclick="sketchBridgeAdopt('platine')" style="width:auto;padding:4px 10px;font-size:.73rem;background:#5a4a7a" title="Übernimmt die letzte Platinen-/Rohr-Übergabe ins aktive Motor-Projekt">📥 Ins Projekt</button>
+    <span id="platine_msg" style="font-size:.73rem;color:#9cd"></span>
+    <span style="flex:1"></span>
+    <a id="platine_open_ext" href="http://127.0.0.1:8765/designer" target="_blank" rel="noopener"
+       style="color:#7db9e8;text-decoration:none">↗ neues Fenster</a>
+    <a href="#" onclick="sketchBridgeReload('platine');return false;"
+       style="color:#7db9e8;text-decoration:none">⟳ neu laden</a>
+  </div>
+  <iframe id="platine-rahmen" title="Platinendesigner"></iframe>
+</div>
+
+<!-- ════════ TAB: Projekt-Wissensgraph (V-Modell · Cluster · Fokus · wissen.json) ═════ -->
+<div class="tab-panel" id="panel-wissen">
+  <div class="agent-leiste">
+    <span><b>🕸 Projekt-Wissensgraph</b> (V-Modell · Anforderungen · Rechnungen · Platine · Befunde)</span>
+    <span id="wissen_pid_badge" style="font-size:.73rem;color:#cde;background:#18202a;border:1px solid #334;padding:2px 8px;border-radius:4px">kein Projekt aktiv</span>
+    <button onclick="wissenReload()" style="width:auto;padding:4px 9px;font-size:.73rem;background:#2c5d8a">⟳ Neu laden</button>
+    <button onclick="wissenExport()" style="width:auto;padding:4px 10px;font-size:.73rem;background:#2e6b4a" title="Speichert eine eigenständige Offline-Datei wissensgraph.html im aktiven Projekt">💾 Offline-HTML sichern</button>
+    <span id="wissen_msg" style="font-size:.73rem;color:#9cd"></span>
+    <span style="flex:1"></span>
+    <a id="wissen_open_ext" href="#" target="_blank" rel="noopener"
+       style="color:#7db9e8;text-decoration:none">↗ neues Fenster</a>
+  </div>
+  <iframe id="wissen-rahmen" title="Projekt-Wissensgraph"></iframe>
+</div>
+
 </div><!-- /panel-area -->
 
 <div id="vsplit" title="Ziehen: Vorschau-Breite ändern"></div>
@@ -4739,6 +4827,7 @@
 <script src="/oberflaeche/chat.js"></script>
 <script src="/oberflaeche/formular.js"></script>
 <script src="/oberflaeche/ergebnis.js"></script>
+<script src="/oberflaeche/sketch_bridge.js"></script>
 <script src="/oberflaeche/verdrahtung.js"></script>
 <script src="/oberflaeche/sim.js"></script>
 </body>

@@ -1784,6 +1784,42 @@ Pipeline gleichzeitig; ein zweiter Start gibt HTTP 409.
 Bei langen Läufen nicht in einer engen Schleife pollen — `wait` macht das mit
 5 s Abstand selbst.
 
+### `platine` — Leistungselektronik (3-Phasen-B6-Inverter) bauen
+
+Erzeugt aus den Motor- und Umrichterdaten eines Projekts (`ema_umrichter.zerlegung`,
+`meta.json`, `results.json`) eine 3-Phasen-B6-Leistungselektronik auf 3 Platinen
+(P1 HV-ZK/DC-DC, P2 B6-Leistungsstufe U/V/W, P3 FOC-Controller STM32/CAN-FD/Resolver)
+im integrierten `platine-designer`, führt V-Modell-Projektkarte, H/V-Routing und
+HV/LV-PCB-Placement aus und legt drei Live-Grafiken (`charts/platine_anordnung.png`,
+`charts/platine_schaltplan.png`, `charts/platine_pcb.png`) sowie die Live-URL im
+Projekt ab — beides erscheint automatisch im rechten Lauffenster von PI, Hermes und Studio.
+
+```bash
+python3 cae_cli.py platine --projekt <pid> --aktion bauen --layout rohr
+python3 cae_cli.py platine --projekt <pid> --aktion bauen --layout linear --ohne-pcb
+python3 cae_cli.py platine --projekt <pid> --aktion kontext
+python3 cae_cli.py platine --aktion status
+```
+
+`--layout`: `rohr` (3 Platinen um den Stator-Ø, Vorgabe), `linear` (Gehäuse) oder `stapel`.
+
+### `wissen` — Projekt-Wissensgraph (V-Modell) abfragen, pflegen & exportieren
+
+Verknüpft alle Projektartefakte (Auftrag, Anforderungen, Normen, Eingaben, Bauteile,
+Entscheidungen, Leistungselektronik, Rechnungen, Befunde, Bilder, Berichte) in einem
+V-Modell-Graph (Tab **🕸 Wissen** oder `/project/<pid>/wissensgraph`). Eigenes
+Projektwissen liegt persistent in `<projekt>/wissen.json`.
+
+```bash
+python3 cae_cli.py wissen --projekt <pid> --aktion diagnose
+python3 cae_cli.py wissen --projekt <pid> --aktion zeige
+python3 cae_cli.py wissen --projekt <pid> --aktion add --typ Entscheidung \
+        --titel "800-V-Zwischenkreis wegen 320-kVA-Grenze" \
+        --text "400 V / 800 A begrenzt P(10000/min)" --nach BT-MOTOR --kante legt_fest
+python3 cae_cli.py wissen --projekt <pid> --aktion link --von REQ-01 --nach REC-FEM --kante verifiziert_durch
+python3 cae_cli.py wissen --projekt <pid> --aktion export   # -> <projekt>/wissensgraph.html
+```
+
 ## Alles Übrige
 
 Die 175 Routen sind über `raw` erreichbar; `routes --grep` findet sie.

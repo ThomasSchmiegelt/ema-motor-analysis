@@ -168,6 +168,94 @@ def _em3d_compact(results: dict) -> dict | None:
     }
 
 
+def _blechpaket_richtwerte(results: dict, meta: dict) -> dict:
+    """Abgeleitete Blechpaket-Kennzahlen (Magnettaschen & Statornuten) samt
+    Fertigungs-/Norm-Pruefhinweisen (IEC 60404-8-4, IEC 60664-1, IEC 60085).
+    Aendert keine Rechenwerte; reichert lediglich den Expertenkontext an."""
+    geom = (meta.get("geom") or {}) if isinstance(meta, dict) else {}
+    if not geom:
+        return {}
+    info: dict[str, Any] = {}
+    hinweise: list[str] = []
+
+    # 1. Statornut & Wicklung (aus ema_wicklung — EINE Quelle)
+    try:
+        import ema_wicklung
+        if all(k in geom for k in ("slots", "statorID", "statorOD", "slotDepth")):
+            ng = ema_wicklung.nutgeometrie(geom)
+            zahn_mm = round(float(ng.get("zahn_breite_m", 0.0)) * 1000.0, 2)
+            nut_mm = round(float(ng.get("nut_breite_mm", 0.0)), 2)
+            w_art = ema_wicklung.art(geom)
+            info["statornut"] = {
+                "wicklungsart": w_art,
+                "nut_breite_mm": nut_mm,
+                "zahn_breite_mm": zahn_mm,
+                "nut_tiefe_mm": round(float(geom.get("slotDepth", 0.0)), 2),
+                "hairpin_lagen": ng.get("n_lagen") if w_art == "hairpin" else None,
+                "wicklung_passt": ng.get("passt"),
+                "ueberfuellt_mm": ng.get("ueberfuellt_mm"),
+                "zu_schmal_mm": ng.get("zu_schmal_mm"),
+            }
+            if zahn_mm > 0 and zahn_mm < 4.0:
+                hinweise.append(
+                    f"Schmaler Statorzahn ({zahn_mm:.2f} mm < 4 mm): Schnittkantenschädigung "
+                    "(Stanzen/Laser 0,5–2 mm, IEC 60404-8-4) erhöht reale Eisenverluste."
+                )
+            if ng.get("passt") is False:
+                hinweise.append(
+                    f"Nut-Wicklungs-Konflikt: Wicklung passt nicht regulär in die Nut "
+                    f"(überfüllt {ng.get('ueberfuellt_mm', 0)} mm, zu schmal {ng.get('zu_schmal_mm', 0)} mm)."
+                )
+            if w_art == "hairpin":
+                hinweise.append(
+                    "Hairpin-Nut (parallelflankig/offen): Rastmoment/Oberwellen über SMC-Nutkeile "
+                    "oder Schrägung sowie AC-Verluste (Skin/Proximity, 4–8 Lagen) und "
+                    "IEC-60664-1-Kriechstrecken am Nutausgang (2–5 mm) prüfen."
+                )
+            else:
+                hinweise.append(
+                    "Runddraht-Nut (k_cu typ. 35–45 %): halbgeschlossene Nut (b0 ≈ 2–4·δ, h0 ≈ 0,5–1,5 mm) "
+                    "und Nutgrundradius ≥ 0,5–1,5 mm für Isolationspapier vorsehen."
+                )
+    except Exception:
+        pass
+
+    # 2. Rotor-Magnettaschen & Stege (aus ema_topology — EINE Quelle)
+    try:
+        import ema_topology
+        steg_a, steg_i = ema_topology.stegbreite_mm(geom)
+        offen = ema_topology.taschenoeffnung(geom)
+        info["magnettasche"] = {
+            "topologie": geom.get("magShape"),
+            "pocket_mode": ema_topology.pocket_mode(geom),
+            "taschenoeffnung": offen,
+            "aussensteg_mm": round(float(steg_a), 2),
+            "innensteg_mm": round(float(steg_i), 2),
+            "fuegespalt_mm": geom.get("magGapMm"),
+        }
+        if offen in ("aussen", "beide") or steg_a <= 0.0:
+            hinweise.append(
+                "Außen offene Magnettasche (kein tragender Eisensteg): Magnete benötigen "
+                "eine Haltebandage (z. B. CFK) oder formschlüssige Verklebung."
+            )
+        elif steg_a < 1.5:
+            hinweise.append(
+                f"Dünner Außensteg ({steg_a:.2f} mm): kritisch für Stanzgrat/"
+                "Schnittkantenschädigung und Kerbspannung (a/r); Backlack statt Stanzpaketieren."
+            )
+        hinweise.append(
+            "CAD-Detailstufe: Rechtecktaschen mit Eckradien r ≥ 0,5–1,5 mm (r/a ≈ 0,5–1,0) "
+            "und Lufttaschen verrunden; Magnetfixierung per Federlaschen + Entlastungsnut + "
+            "wärmeleitfähigem Epoxidverguss (λ > 0,3 W/(m·K), CTE-Ausgleich)."
+        )
+    except Exception:
+        pass
+
+    if hinweise:
+        info["konstruktionshinweise"] = hinweise
+    return info
+
+
 def _em_field_data(results: dict, meta: dict) -> dict:
     em  = results.get("em", {}) or {}
     perf = em.get("performance", {}) or {}
@@ -193,6 +281,7 @@ def _em_field_data(results: dict, meta: dict) -> dict:
         "Br_T_samples":   [round(br[i], 4) for i in range(0, len(br), step)][:60],
         "Bt_T_samples":   [round(bt[i], 4) for i in range(0, len(bt), step)][:60],
         "theta_deg_samples": [round(th[i], 1) for i in range(0, len(th), step)][:60],
+        "blechpaket_gestaltung": _blechpaket_richtwerte(results, meta),
     }
     # Hinweis: die echte 3D-Feldlösung (Elmer) hat einen EIGENEN 3D-Magnetfeld-Experten
     # (_em3d_data) — der EM-Feld-Experte bleibt beim 2D-FDM-Schnittmodell.
@@ -310,6 +399,7 @@ def _luftspalt_data(results: dict, meta: dict) -> dict:
         "magTopologie":   TOPOLOGY_LABELS.get(geom.get("magShape", "v"), geom.get("magShape")),
         "rotorOD_mm":     geom.get("rotorOD"),
         "statorID_mm":    geom.get("statorID"),
+        "blechpaket_gestaltung": _blechpaket_richtwerte(results, meta),
     }
 
 
@@ -332,6 +422,7 @@ def _festigkeit_data(results: dict, meta: dict) -> dict:
         "struct_sweep_sample": sweep[::max(1, len(sweep)//8)] if sweep else [],
         "rotorOD_mm":  geom.get("rotorOD"),
         "shaftD_mm":   geom.get("shaftD"),
+        "blechpaket_gestaltung": _blechpaket_richtwerte(results, meta),
     }
 
 
@@ -385,6 +476,7 @@ def _temperatur_data(results: dict, meta: dict) -> dict:
         "transient_housing": _thin("T_housing"),
         "segmentierung":     segmentierung,
         "demagnetisierung":  demag,
+        "blechpaket_gestaltung": _blechpaket_richtwerte(results, meta),
     }
     for cyc_key, label in [("drivecycle", "wltp"),
                             ("drivecycle_vollast", "autobahn_220"),
@@ -433,7 +525,9 @@ _EXPERTS: list[dict] = [
             "Bewerte die Feldqualität im Luftspalt und im Rotor (2D-FDM-Schnittmodell). "
             "Beurteile: Höhe der Luftspaltflussdichte (B_gap), Gleichmäßigkeit von Br und Bt über "
             "den Umfang, sichtbare Oberwellenanteile in den Abtastwerten, "
-            "Sättigungsrisiko im Blech, Magnetschwächung (B_r-Wert). "
+            "Sättigungsrisiko im Blech (Zahn/Joch und Außensteg), Magnetschwächung (B_r-Wert) "
+            "sowie den Einfluss der Blechpaket-Gestaltung (Stegbreite/Streufluss, schmale Zähne/"
+            "Schnittkantenschädigung NO20/NO27 nach IEC 60404-8-4). "
             "Gib 3–5 konkrete Empfehlungen."
         ),
         "selector": _em_field_data,
@@ -462,7 +556,9 @@ _EXPERTS: list[dict] = [
             "Beurteile: Luftspaltweite (mechanisch, magnetisch), "
             "LCM(Nuten, Polpaare) als Maß für das Rastmoment "
             "(hohes LCM = geringes Rastmoment), Peak-to-Peak-Variation von Br "
-            "als Harmonischen-Indikator, Tangentialfeldanteil (Bt/Br-Verhältnis). "
+            "als Harmonischen-Indikator, Tangentialfeldanteil (Bt/Br-Verhältnis) sowie "
+            "Statornut-Öffnung/Zahnlippe (Hairpin offen vs. Runddraht halbgeschlossen, "
+            "Nutkeile SMC, Schrägung). "
             "Gib 3–5 konkrete Empfehlungen."
         ),
         "selector": _luftspalt_data,
@@ -496,7 +592,9 @@ _EXPERTS: list[dict] = [
             "Bewerte die strukturmechanische Auslegung des Rotors. "
             "Beurteile: Vergleichsspannung σ_v,max vs. Streckgrenze, Sicherheitsfaktor, "
             "maximale Verschiebung (Luftspaltverengung), kritische Drehzahl, "
-            "Übereinstimmung CalculiX vs. analytische Abschätzung. "
+            "Übereinstimmung CalculiX vs. analytische Abschätzung sowie die "
+            "Magnettaschen-Gestaltung (Außen-/Innensteg, Eckverrundung r/a gegen Kerbwirkung, "
+            "Paketierverfahren Backlack vs. Stanzpaketieren, Federlaschen/Epoxidverguss). "
             "Gib 3–5 konkrete Empfehlungen mit Grenzdrehzahlen oder Materialvorschlägen."
         ),
         "selector": _festigkeit_data,
@@ -518,7 +616,9 @@ _EXPERTS: list[dict] = [
             "Transienten-Peak auf warmgelaufener Maschine. Beachte besonders die "
             "Magnet-Peaktemperatur (Entmagnetisierung) und ob T_rms das größenbasierte "
             "Dauer-Nennmoment T_rated_Nm übersteigt (thermische Dauerüberlast). "
-            "Vergleiche die thermische Belastung zwischen den Zyklen. "
+            "Vergleiche die thermische Belastung zwischen den Zyklen und berücksichtige "
+            "Nutisolation/Kriechstrecken (IEC 60085 / IEC 60664-1), Hairpin-AC-Verluste "
+            "sowie Magnet-Wärmeabfuhr über Vergussharz und CTE-Belastung in der Magnettasche. "
             "Gib 4–6 konkrete Empfehlungen inkl. zyklus-spezifischer Risiken."
         ),
         "selector": _temperatur_data,

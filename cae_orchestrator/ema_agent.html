@@ -96,6 +96,17 @@
       linear-gradient(45deg,#0b0e13 25%,#151b23 25%,#151b23 75%,#0b0e13 75%);
     background-size:18px 18px; background-position:0 0,9px 9px}
   .kachel .bu{padding:7px 12px;font-size:12px;color:var(--tx2)}
+  .kachel-aktionen{display:flex;flex-wrap:wrap;gap:6px;align-items:center;
+                   padding:7px 12px;border-top:1px solid var(--rand);background:var(--bg3)}
+  .kachel-aktionen a,.kachel-aktionen button{
+    display:inline-flex;align-items:center;gap:5px;padding:4px 10px;
+    border-radius:6px;border:1px solid var(--rand);background:var(--bg2);
+    color:var(--tx);font-size:12px;text-decoration:none;cursor:pointer}
+  .kachel-aktionen a:hover,.kachel-aktionen button:hover{border-color:var(--ak);color:var(--ak)}
+  .kachel-aktionen .prim{background:#231b38;border-color:#7c3aed;color:#e9d5ff}
+  .kachel-aktionen .prim:hover{border-color:#a855f7;color:#fff}
+  .kachel-liveframe{border-top:1px solid var(--rand);background:#0b1120}
+  .kachel-liveframe iframe{display:block;width:100%;height:520px;border:0}
   .leer{color:var(--tx2);text-align:center;margin-top:18vh;font-size:13px}
 
   /* „Neues unten" — erscheint nur, wenn der Betrachter selbst hochgescrollt hat */
@@ -140,6 +151,12 @@
   #archiv{position:fixed;inset:0;z-index:40;background:var(--bg);
           display:none;grid-template-rows:auto 1fr}
   #archiv.an{display:grid}
+  #wz_overlay{position:fixed;inset:0;z-index:45;background:var(--bg);
+              display:none;grid-template-rows:auto 1fr}
+  #wz_overlay.an{display:grid}
+  #wz_overlay .kopf{display:flex;align-items:center;gap:10px;padding:8px 14px;
+                    background:#152030;border-bottom:1px solid var(--rand);font-size:12.5px}
+  #wz_overlay iframe{width:100%;height:100%;border:0;display:block;background:#0b1120}
   #archiv .kopf{background:#241d10;border-bottom:1px solid #5a4526;color:#e8c98a;
                 text-transform:none;letter-spacing:0;font-size:12.5px}
   #a_koerper{display:grid;grid-template-columns:minmax(280px,34%) 1fr;min-height:0}
@@ -168,6 +185,10 @@
   <span class="pille" id="p_uhr" title="Laufzeit des Agenten · Dauer des laufenden Zuges">⏱ 00:00</span>
   <span class="pille" id="p_modell"></span>
   <span class="pille" id="p_projekt"></span>
+  <button id="b_platine_kopf" onclick="wzAuf('platine')" style="display:none"
+          title="Live-Platinendesigner für das gebundene Projekt öffnen">🔌 Platine</button>
+  <button id="b_wissen_kopf" onclick="wzAuf('wissen')" style="display:none"
+          title="Projekt-Wissensgraph öffnen">🕸 Wissensgraph</button>
   <span class="wachs"></span>
   <span class="pille rek" id="p_rek" style="display:none"></span>
   <label class="pille" id="l_luecken" style="display:none;cursor:pointer"
@@ -688,6 +709,7 @@ async function anknuepfen(){
     $('b_stopp').style.display = '';
     $('p_modell').textContent  = z.modell || '';
     $('p_projekt').textContent = z.projekt || 'ohne Projektbindung';
+    projektKnopfStand(z.projekt || '');
     zustand(z.beschaeftigt ? 'arbeitet' : 'bereit');
     T0 = z.start_ts || (Date.now()/1000 - (z.sekunden || 0)); uhrTick();
     if(z.ordner) ordnerZeigen(z.ordner);
@@ -727,6 +749,7 @@ async function starten(){
     $('b_stopp').style.display = '';
     $('p_modell').textContent = a.modell || '';
     $('p_projekt').textContent = a.projekt || 'ohne Projektbindung';
+    projektKnopfStand(a.projekt || '');
     T0 = Date.now()/1000; ZUG0 = ZUG_LETZT = 0; uhrTick();
     LAEUFT = true; lauschen();
   }catch(e){ fehler(e.message); $('b_start').disabled = false; }
@@ -750,6 +773,118 @@ function denkenUm(){
 }
 
 // ── Rechte Spalte ────────────────────────────────────────────────
+let AKTIV_PROJEKT = '';
+let LETZTE_PLATINE_URL = '';
+const _AUTO_LIVE_GEZEIGT = new Set();
+
+function projektKnopfStand(pid){
+  AKTIV_PROJEKT = (pid && pid !== 'ohne Projektbindung') ? pid : '';
+  const bP = $('b_platine_kopf'), bW = $('b_wissen_kopf');
+  if(bP) bP.style.display = AKTIV_PROJEKT ? '' : 'none';
+  if(bW) bW.style.display = AKTIV_PROJEKT ? '' : 'none';
+}
+
+async function wzAuf(art, customUrl){
+  const ov = $('wz_overlay'), fr = $('wz_frame'), tit = $('wz_titel'), ext = $('wz_ext');
+  if(!ov || !fr) return;
+  let url = customUrl || '';
+  if(art === 'platine'){
+    tit.textContent = '🔌 Platinendesigner' + (AKTIV_PROJEKT ? ' — ' + AKTIV_PROJEKT : '');
+    if(!url){
+      try{
+        const st = await (await fetch('/sketch_bridge/status')).json();
+        if(!st.running && st.available){
+          await fetch('/sketch_bridge/start', {method:'POST'});
+        }
+        url = LETZTE_PLATINE_URL || (st.url_designer || 'http://127.0.0.1:8765/designer');
+      }catch(e){
+        url = LETZTE_PLATINE_URL || 'http://127.0.0.1:8765/designer';
+      }
+    }
+  } else {
+    tit.textContent = '🕸 Wissensgraph' + (AKTIV_PROJEKT ? ' — ' + AKTIV_PROJEKT : '');
+    url = url || (AKTIV_PROJEKT ? '/project/' + encodeURIComponent(AKTIV_PROJEKT) + '/wissensgraph' : '');
+  }
+  if(!url) return;
+  fr.src = url;
+  if(ext) ext.href = url;
+  ov.classList.add('an');
+}
+function wzZu(){
+  const ov = $('wz_overlay'), fr = $('wz_frame');
+  if(ov) ov.classList.remove('an');
+  if(fr) fr.src = 'about:blank';
+}
+
+function _kachelLiveAnhaengen(k, e){
+  const txt = String(e.text || '');
+  const mPlatine = txt.match(/https?:\/\/127\.0\.0\.1:\d+\/designer(?:\?project=[A-Za-z0-9_.-]+)?/);
+  const mWissen  = txt.match(/\/project\/[A-Za-z0-9_.-]+\/wissensgraph/);
+  if(!mPlatine && !mWissen) return;
+
+  const bar = document.createElement('div');
+  bar.className = 'kachel-aktionen';
+  const liveBox = document.createElement('div');
+  liveBox.className = 'kachel-liveframe';
+  liveBox.style.display = 'none';
+
+  const toggleLive = (url, btn, lblAn, lblAus) => {
+    const offen = liveBox.style.display !== 'none' && liveBox.dataset.url === url;
+    if(offen){
+      liveBox.style.display = 'none';
+      liveBox.innerHTML = '';
+      liveBox.dataset.url = '';
+      btn.textContent = lblAn;
+    } else {
+      liveBox.dataset.url = url;
+      liveBox.innerHTML = `<iframe src="${esc(url)}" loading="lazy" title="Live-Vorschau"></iframe>`;
+      liveBox.style.display = '';
+      btn.textContent = lblAus;
+      runter($(SPALTEN.r));
+    }
+  };
+
+  if(mPlatine){
+    const url = mPlatine[0];
+    LETZTE_PLATINE_URL = url;
+    const bLive = document.createElement('button');
+    bLive.className = 'prim';
+    bLive.textContent = '👁 Live-Platinendesigner einblenden';
+    bLive.onclick = () => toggleLive(url, bLive, '👁 Live-Platinendesigner einblenden', '✕ Live-Vorschau ausblenden');
+    const bFull = document.createElement('button');
+    bFull.textContent = '⛶ Vollbild';
+    bFull.onclick = () => wzAuf('platine', url);
+    const aExt = document.createElement('a');
+    aExt.href = url; aExt.target = '_blank'; aExt.rel = 'noopener';
+    aExt.textContent = '🔌 Im Platinendesigner öffnen ↗';
+    bar.append(bLive, bFull, aExt);
+
+    // Beim echten Live-Bau im rechten Lauffenster direkt den Platinendesigner
+    // einmal automatisch aufklappen, damit der Nutzer das gebaute Board live sieht.
+    const istLiveStrom = (SPALTEN.r === 'rechts');
+    const istPlatineKachel = /platine/i.test(String(e.name || '')) || /platine/i.test(String(e.ablage || ''));
+    if(istLiveStrom && istPlatineKachel && !_AUTO_LIVE_GEZEIGT.has(url)){
+      _AUTO_LIVE_GEZEIGT.add(url);
+      toggleLive(url, bLive, '👁 Live-Platinendesigner einblenden', '✕ Live-Vorschau ausblenden');
+    }
+  }
+  if(mWissen){
+    const url = mWissen[0];
+    const bWLive = document.createElement('button');
+    bWLive.textContent = '🕸 Wissensgraph hier einblenden';
+    bWLive.onclick = () => toggleLive(url, bWLive, '🕸 Wissensgraph hier einblenden', '✕ Wissensgraph ausblenden');
+    const bWFull = document.createElement('button');
+    bWFull.textContent = '⛶ Graph Vollbild';
+    bWFull.onclick = () => wzAuf('wissen', url);
+    const aWExt = document.createElement('a');
+    aWExt.href = url; aWExt.target = '_blank'; aWExt.rel = 'noopener';
+    aWExt.textContent = '🕸 Wissensgraph ↗';
+    bar.append(bWLive, bWFull, aWExt);
+  }
+  k.appendChild(bar);
+  k.appendChild(liveBox);
+}
+
 function kachelText(e){
   if(!e.text || !e.text.trim()) return;
   const k = document.createElement('div');
@@ -762,6 +897,7 @@ function kachelText(e){
                 `<pre>${esc(e.text)}</pre>` +
                 (e.gekuerzt ? `<div class="bu">gekürzt — ${e.voll} Zeichen insgesamt</div>` : '') +
                 (e.ablage ? `<div class="bu">📄 im Projekt: ${esc(e.ablage)}</div>` : '');
+  _kachelLiveAnhaengen(k, e);
   k.dataset.markeArt = e.fehler ? 'fehler' : 'ergebnis';
   k.dataset.markeText = (e.name || '') + ': ' + String(e.text || '').slice(0, 90);
   rechts(k);
@@ -1044,6 +1180,17 @@ folgeUeberwachen('links'); folgeUeberwachen('rechts');
       </div>
     </div>
   </div>
+</div>
+
+<div id="wz_overlay">
+  <div class="kopf">
+    <b id="wz_titel">Werkzeug</b>
+    <span class="wachs"></span>
+    <a id="wz_ext" href="#" target="_blank" rel="noopener"
+       style="color:#7db9e8;text-decoration:none;font-size:12px">↗ neues Fenster</a>
+    <button class="kknopf" onclick="wzZu()">← zurück zum Agenten</button>
+  </div>
+  <iframe id="wz_frame" title="Werkzeug-Vorschau"></iframe>
 </div>
 
 </body>

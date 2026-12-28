@@ -246,6 +246,33 @@ Fliehkraft-FEM ein.
   benachbarten Polpaaren.
 - **d-Achse**: Schlitz liegt in der Polmitte — trennt die beiden V-Arme eines Pols.
 
+##### Richtwerte: Magnettaschen & Statornuten (Blechpaket)
+
+Direkt auf Tab ② Geometrie ist eine kompakte Richtwert-Übersicht aufklappbar; das vollständige
+4-Säulen-Fachdossier liegt unter `doku/magnettaschen_und_nuten_blechpaket.md` (im Browser unter
+`GET /doku/blechpaket`) und ist in der globalen Wissensbasis (`ema_rag`) sowie in den
+Experten-Prompts verankert.
+
+##### Integration: ✏️ 3D-Sketch (`sketch-to-prompt`) & 🔌 Platinendesigner (`platine-designer`)
+
+Über die beiden Reiter **✏️ 3D-Sketch** und **🔌 Platine** ist das lokale Tool
+`/home/cae/cae_projekte/hermes/sketch-to-prompt` (konfigurierbar via `CAE_SKETCH_DIR` /
+`CAE_SKETCH_PORT`, Standard `:8765`) direkt eingebunden:
+
+- **Dienststeuerung:** Automatischer Start beim Öffnen des Reiters oder per Knopf (`POST /sketch_bridge/start`).
+- **3D-Motor-Export:** **„⚡ Aktiven Motor als 3D-STL übergeben“** (`POST /sketch_bridge/export_motor`) exportiert `stator.stl`, `rotor.stl`, `magnets.stl`, `winding.stl` und `shaft.stl` aus `motor.FCStd` direkt in den 3D-Sketcher (`~/cae_projekte/_sketch_models/<pid>/`), sodass direkt auf Magnettaschen, Nuten oder Wickelköpfe gezeichnet werden kann.
+- **Leistungselektronik aus Motor bauen (Browser & Agent):** Im Reiter **🔌 Platine** (Knopf **„⚡ Leistungselektronik bauen“**, `POST /sketch_bridge/build_inverter`) sowie über den E-Maschinen-Agenten (**PI / Hermes / Studio**: `cae_cli.py platine --projekt <pid> --aktion bauen --layout rohr`) entsteht aus den Motor- und Umrichterdaten (`ema_umrichter.zerlegung`: LV/400V/800V, Modulstrom, Modulzahl $k$, $f_{\text{el}}/f_{\text{sw}}$, Stator-OD) ein 3-Phasen-B6-Inverter auf 3 Platinen (`P1` HV-ZK/DC-DC, `P2` 6-MOSFET-SiC-Brücke U/V/W + Stromsensoren, `P3` STM32-FOC/CAN-FD/Resolver) inkl. V-Modell-Projektkarte, H/V-Schaltplan-Verlegung und HV/LV-PCB-Placement. Alle drei Ausbaustufen werden als Live-Grafiken (`charts/platine_anordnung.png`, `charts/platine_schaltplan.png`, `charts/platine_pcb.png`) ins Projekt gerendert und erscheinen zusammen mit einer einblendbaren Live-Platinendesigner-Vorschau direkt im rechten Lauffenster des Agenten.
+- **MCAD↔ECAD-Kontext:** Im Reiter **🔌 Platine** liefert **„📋 Motor-Kontext“** (`GET /sketch_bridge/motor_context/<pid>`) DC-Spannung, Strom, Polzahl und Stator-Außen-Ø des aktiven Motors als Vorlage für Inverter-/Sensor-/Rohrplatinen.
+- **Rückfluss ins Projekt:** **„📥 Skizze ins Projekt“** (`POST /sketch_bridge/adopt`) kopiert die zuletzt gesendete 3D-Skizze bzw. Platinen-Übergabe nach `<projekt>/sketches/<zeit>/` und vermerkt sie in `AUFTRAG.md` und der Projektakte.
+
+##### Projekt-Wissensmanagement: 🕸 Wissensgraph (`ema_wissensgraph.py`)
+
+Der Reiter **🕸 Wissen** (Route `/project/<pid>/wissensgraph`, auch direkt aus der Kopfzeile des Agenten-Fensters und über `cae_cli.py wissen` erreichbar) verwaltet das gesamte Projektwissen nach dem **V-Modell** in fünf Ebenen (*Ziele & Normen → Wissen & Eingaben → Architektur & Bau → Rechnungen & Prüfung → Ergebnisse & Doku*):
+
+- **Automatische Sammlung:** Verknüpft `AUFTRAG.md` (Ziele, Randbedingungen, Entscheidungen, offene Punkte), `meta.json`, `results.json`, Rechenstufen, `rechnungen/*.txt`, `knoten/*.json`, `charts/*.png` (mit Bildvorschau), `sketches/*`, PDF-Berichte, `ema_grenzen`-Befunde und verknüpfte Platinen-Projekte.
+- **Live-Pflege (`wissen.json`):** Über **„＋ Wissen erfassen“** und **„🔗 Verknüpfen“** im Graph (oder `cae_cli.py wissen --aktion add|link`) lassen sich Anforderungen, Normen, Annahmen, Entscheidungen, Quellen und Befunde dauerhaft ergänzen.
+- **Analyse & Offline-Export:** Vier Ansichten (*V-Modell-Fluss*, *Cluster-Graph*, *Fokus / Ego*, *Explorer / Tabelle*), Suche, Folgen-/Herkunfts-/Pfad-Analyse, **Lücken & Diagnose** (offene Befunde, fehlende Rechenstufen, unverifizierte Anforderungen) und Export als eigenständige `<projekt>/wissensgraph.html`.
+
 #### Maschinenart
 
 Sie steht **vor** der Magnet-Topologie, weil sie die Entscheidung davor ist. Die Liste

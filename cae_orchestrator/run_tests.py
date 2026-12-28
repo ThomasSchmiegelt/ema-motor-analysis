@@ -22,6 +22,8 @@ HIER = os.path.dirname(os.path.abspath(__file__))
 # Schnelle Kern-Suite für Berichte, Modelle, Gremium, Oberfläche, Werkzeugstand & CLI.
 KERN_TESTS = [
     "test_experten_gremium.py",
+    "test_sketch_bridge.py",
+    "test_wissensgraph.py",
     "test_llm.py",
     "test_modelle.py",
     "test_modellwahl.py",

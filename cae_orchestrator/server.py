@@ -3949,6 +3949,20 @@ app.register_blueprint(_create_report_bp(
     default_model=LLM_MODEL,
 ))
 
+# ── Integration: sketch-to-prompt (3D-Sketch) & platine-designer + Blechpaket-Doku ──
+from ema_sketch_bridge import create_sketch_bridge_blueprint as _create_sketch_bp
+app.register_blueprint(_create_sketch_bp(
+    projects_root=PROJECTS_ROOT,
+    safe_name=_safe_name,
+))
+
+# ── Projekt-Wissensgraph (V-Modell / Cluster / Fokus / Live-Bearbeitung / Offline-HTML) ──
+from ema_wissensgraph import create_wissensgraph_blueprint as _create_wissen_bp
+app.register_blueprint(_create_wissen_bp(
+    projects_root=PROJECTS_ROOT,
+    safe_name=_safe_name,
+))
+
 
 @app.route("/compare")
 def compare():

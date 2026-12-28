@@ -4015,6 +4015,260 @@ def cmd_studie(args) -> int:
     return 0 if erg.get("n_ok") else 1
 
 
+def cmd_platine(args) -> int:
+    """Leistungselektronik (3-Phasen-B6-Inverter) fuer ein Motor-Projekt im
+    Platinendesigner bauen, live rendern und ins Projekt ablegen.
+
+    Erzeugt schrittweise die 3-Platinen-Anordnung (P1 HV-ZK, P2 B6-Bruecke,
+    P3 FOC-Controller), legt die V-Modell-Projektkarte an, optimiert den
+    Schaltplan (H/V-Routing), fuehrt optional das HV/LV-PCB-Placement aus und
+    schreibt die drei Bilder ``charts/platine_anordnung.png``,
+    ``charts/platine_schaltplan.png`` und ``charts/platine_pcb.png`` ins
+    Projekt — damit erscheinen Bauverlauf und Live-Platinendesigner direkt
+    im rechten Lauffenster von PI, Hermes und Studio.
+
+    Exit: 0 = fertig, 1 = nicht verfuegbar/fehlerhaft, 2 = Bedienfehler.
+    """
+    import ema_sketch_bridge as SB
+    import ema_leistungselektronik as LE
+
+    aktion = args.aktion
+    if aktion == "status":
+        port = SB.DEFAULT_SKETCH_PORT
+        cfg = SB._probe_sketch_server(port)
+        st = {
+            "available": os.path.isdir(os.path.join(SB.DEFAULT_SKETCH_DIR, "sketch_to_prompt")),
+            "running": cfg is not None,
+            "port": port,
+            "url_designer": f"http://127.0.0.1:{port}/designer",
+            "url_sketch": f"http://127.0.0.1:{port}/",
+        }
+        if args.json:
+            emit(st, args)
+        else:
+            print(f"Platinendesigner: {'aktiv' if st['running'] else 'gestoppt'} "
+                  f"(verfuegbar={st['available']}, {st['url_designer']})")
+        return EXIT_OK if st["available"] else EXIT_DOWN
+
+    pid_arg = getattr(args, "projekt", "") or getattr(args, "from_project", "") or getattr(args, "_pid", "") or ""
+    pdir = _projekt_pfad(pid_arg)
+    if not pdir:
+        return _die("Fuer 'platine' braucht es ein Projekt: --projekt <id> (oder --from-project / 'last').", EXIT_USAGE)
+    pid = os.path.basename(pdir)
+
+    if aktion == "kontext":
+        ctx = SB.motor_ecad_context(pdir, pid)
+        if args.json:
+            emit(ctx, args)
+        else:
+            print(ctx.get("prompt_text") or json.dumps(ctx, ensure_ascii=False, indent=1))
+        return EXIT_OK
+
+    layout_map = {
+        "rohr": "tube_radial", "tube_radial": "tube_radial",
+        "linear": "linear",
+        "stapel": "stack", "stack": "stack",
+    }
+    layout_mode = layout_map.get(args.layout, "tube_radial")
+    optimize_pcb = not getattr(args, "ohne_pcb", False)
+    render_charts = not getattr(args, "ohne_bilder", False)
+
+    # Bevorzugt ueber den laufenden CAE-Server (:5000), damit der Server den
+    # :8765-Kindprozess sauber besitzt; sonst lokaler Direktstart als Rueckfall.
+    res = None
+    server_url = getattr(args, "url", None) or DEFAULT_URL
+    try:
+        req = urllib.request.Request(
+            server_url.rstrip("/") + "/sketch_bridge/build_inverter",
+            data=json.dumps({
+                "project_id": pid,
+                "layout_mode": layout_mode,
+                "project_name": args.name or None,
+                "beautify": True,
+                "optimize_pcb": optimize_pcb,
+                "render_charts": render_charts,
+            }, ensure_ascii=False).encode("utf-8"),
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        with urllib.request.urlopen(req, timeout=90.0) as r:
+            res = json.loads(r.read().decode("utf-8"))
+    except Exception:
+        ok, err = SB.ensure_sketch_server_started(
+            projects_root=os.path.dirname(pdir),
+            sketch_port=SB.DEFAULT_SKETCH_PORT,
+        )
+        if not ok:
+            return _die(f"Platinendesigner konnte nicht gestartet werden: {err}", EXIT_DOWN)
+        try:
+            res = LE.execute_inverter_build(
+                pdir, pid,
+                sketch_port=SB.DEFAULT_SKETCH_PORT,
+                layout_mode=layout_mode,
+                project_name=args.name or None,
+                beautify=True,
+                optimize_pcb=optimize_pcb,
+                render_charts=render_charts,
+                step_delay_s=0.05,
+            )
+        except Exception as e:
+            return _die(f"Leistungselektronik-Bau fehlgeschlagen: {e}", EXIT_REMOTE)
+
+    if not res or not res.get("ok"):
+        return _die(f"Leistungselektronik-Bau fehlgeschlagen: {(res or {}).get('error', 'unbekannt')}", EXIT_REMOTE)
+
+    sp = res.get("specs") or {}
+    cl = res.get("inverter_class") or {}
+    pcb = res.get("pcb_metrics") or {}
+    charts = res.get("charts") or []
+    zeilen = [
+        f"LEISTUNGSELEKTRONIK  {res.get('project_name')}  (Motor: {pid})",
+        f"Spannungsklasse:  {cl.get('klasse', '?')}  ({sp.get('v_dc_V', '?')} V DC / {sp.get('i_max_A', '?')} A je Modul, k={sp.get('k_module', 1)})",
+        f"Leistung / Freq.: S={sp.get('S_gesamt_kVA', '?')} kVA · f_el={sp.get('f_el_Hz', '?')} Hz @ {sp.get('rpm_max', '?')} 1/min · f_sw={res.get('f_sw_kHz', '?')} kHz",
+        f"Halbleiter / DRV: 6x {cl.get('fet', '?')} · 3x {cl.get('drv', '?')} · STM32G474 · ISO1042",
+        f"Isolation:        Luft-/Kriechstrecke >= {cl.get('clearance_mm', '?')} mm ({cl.get('norms', '')})",
+        f"3-Platinen-Bau:   P1 HV-ZK/DC-DC · P2 B6-Leistungsstufe U/V/W · P3 FOC-Controller ({layout_mode})",
+        f"Schaltplan:       {res.get('n_components', 0)} Bauteile · {res.get('n_wires', 0)} H/V-Leitungen · {res.get('n_junctions', 0)} Knoten"
+        + (" (H/V-optimiert)" if res.get("beautified") else ""),
+    ]
+    if pcb:
+        gap = pcb.get("min_hv_lv_gap_mm")
+        zeilen.append(
+            f"PCB-Placement:    {pcb.get('board_w_mm', '?')}x{pcb.get('board_h_mm', '?')} mm · "
+            f"HV/LV-Abstand={gap if gap is not None else '?'} mm (Soll >= {pcb.get('hv_target_mm', '?')} mm) · "
+            f"Ratsnest {pcb.get('ratsnest_before_mm', '?')} -> {pcb.get('ratsnest_after_mm', '?')} mm"
+        )
+    if charts:
+        zeilen.append("Live-Grafiken:    " + ", ".join(charts))
+    zeilen.append(f"Platinendesigner: {res.get('url')}")
+    zeilen.append(f"Wissensgraph:     /project/{pid}/wissensgraph")
+    text = "\n".join(zeilen)
+
+    _ablegen(args, "platine", text, daten=res, ok=True, pid=pid)
+    if args.json:
+        emit(res, args)
+    else:
+        print(text)
+    return EXIT_OK
+
+
+def cmd_wissen(args) -> int:
+    """Projekt-Wissensgraph (V-Modell) auslesen, diagnostizieren, pflegen und exportieren.
+
+    Verbindet Anforderungen, Normen, Eingaben, Bauteile, Entscheidungen,
+    Leistungselektronik (Platine), Rechnungen, Befunde, Bilder und Berichte
+    eines CAE-Projekts und speichert manuelle Eintraege in ``<projekt>/wissen.json``.
+
+    Exit: 0 = ok, 1 = offene Befunde (nur bei --streng) / Fehler, 2 = Bedienfehler.
+    """
+    import ema_wissensgraph as WG
+
+    pid_arg = getattr(args, "projekt", "") or getattr(args, "from_project", "") or getattr(args, "_pid", "") or ""
+    pdir = _projekt_pfad(pid_arg)
+    if not pdir:
+        return _die("Fuer 'wissen' braucht es ein Projekt: --projekt <id> (oder --from-project / 'last').", EXIT_USAGE)
+    pid = os.path.basename(pdir)
+    aktion = args.aktion
+
+    if aktion == "add":
+        if not args.titel:
+            return _die("Fuer '--aktion add' ist --titel erforderlich.", EXIT_USAGE)
+        try:
+            node = WG.add_manual_node(
+                pdir,
+                typ=args.typ,
+                titel=args.titel,
+                label=args.label or "",
+                auszug=args.text or "",
+                status=args.status or "offen",
+                pfad=args.pfad or "",
+                node_id=args.id or "",
+                link_to=args.nach or "",
+                link_typ=args.kante or "betrifft",
+            )
+        except ValueError as e:
+            return _die(str(e), EXIT_USAGE)
+        if args.json:
+            emit({"ok": True, "projekt": pid, "node": node}, args)
+        else:
+            print(f"Wissensknoten gespeichert: [{node['typ']}] {node['id']} — {node['titel']}")
+            print(f"Wissensgraph: /project/{pid}/wissensgraph")
+        return EXIT_OK
+
+    if aktion == "link":
+        if not args.von or not args.nach:
+            return _die("Fuer '--aktion link' sind --von und --nach erforderlich.", EXIT_USAGE)
+        try:
+            edge = WG.add_manual_edge(pdir, source=args.von, target=args.nach, typ=args.kante or "betrifft")
+        except ValueError as e:
+            return _die(str(e), EXIT_USAGE)
+        if args.json:
+            emit({"ok": True, "projekt": pid, "edge": edge}, args)
+        else:
+            print(f"Verknuepfung gespeichert: {edge['source']} --[{edge['typ']}]--> {edge['target']}")
+        return EXIT_OK
+
+    if aktion == "del":
+        if not args.id:
+            return _die("Fuer '--aktion del' ist --id erforderlich.", EXIT_USAGE)
+        ok = WG.delete_manual_node(pdir, args.id)
+        if not ok:
+            return _die(f"Manueller Knoten '{args.id}' nicht in wissen.json gefunden.", EXIT_REMOTE)
+        if args.json:
+            emit({"ok": True, "projekt": pid, "deleted": args.id}, args)
+        else:
+            print(f"Manueller Knoten geloescht: {args.id}")
+        return EXIT_OK
+
+    if aktion == "export":
+        out = WG.export_html(pdir)
+        rel = os.path.relpath(out, os.path.dirname(pdir))
+        text = (
+            f"WISSENSGRAPH EXPORT  {pid}\n"
+            f"Offline-HTML: {rel} ({os.path.getsize(out) / 1024:.1f} kB)\n"
+            f"Live-Ansicht: /project/{pid}/wissensgraph"
+        )
+        _ablegen(args, "wissen", text, daten={"path": rel}, ok=True, pid=pid)
+        if args.json:
+            emit({"ok": True, "projekt": pid, "path": rel, "bytes": os.path.getsize(out)}, args)
+        else:
+            print(text)
+        return EXIT_OK
+
+    # zeige | diagnose
+    graph = WG.collect_graph(pdir, image_mode="server")
+    diag = graph["diagnose"]
+    if args.json:
+        emit(graph if aktion == "zeige" else {"projekt": pid, "diagnose": diag, "url": f"/project/{pid}/wissensgraph"}, args)
+        return EXIT_OK
+
+    zeilen = [
+        f"WISSENSGRAPH  {pid}  ({graph.get('project_label', pid)})",
+        f"Knoten: {diag['knoten_gesamt']} · Kanten: {diag['kanten_gesamt']} ({diag['kanten_stark']} strukturiert)",
+        "Typen:  " + ", ".join(f"{k}={v}" for k, v in sorted(diag["typ_counts"].items())),
+    ]
+    if diag["offene_befunde"]:
+        zeilen.append(f"Offene/kritische Befunde ({len(diag['offene_befunde'])}):")
+        for b in diag["offene_befunde"][:10]:
+            zeilen.append(f"  ! {b}")
+    else:
+        zeilen.append("Offene/kritische Befunde: 0")
+    if diag["fehlende_stufen"]:
+        zeilen.append("Fehlende Stufen: " + ", ".join(diag["fehlende_stufen"]))
+    if diag["req_ohne_verif"]:
+        zeilen.append("Anforderungen ohne Nachweis: " + ", ".join(diag["req_ohne_verif"][:10]))
+    if aktion == "zeige":
+        zeilen.append("")
+        zeilen.append("Knoten-Uebersicht (Top 25 nach Verknuepfungsgrad):")
+        for n in sorted(graph["nodes"], key=lambda x: (-x.get("deg", 0), x["id"]))[:25]:
+            zeilen.append(f"  [{n['typ']:<12}] {n['id']:<26} ({n['deg']:2d})  {n['titel'][:60]}")
+    zeilen.append(f"Wissensgraph: /project/{pid}/wissensgraph")
+    text = "\n".join(zeilen)
+    _ablegen(args, "wissen", text, daten=diag, ok=not bool(diag["offene_befunde"]), pid=pid)
+    print(text)
+    return EXIT_OK
+
+
 def cmd_bericht(args) -> int:
     """Berichte: nachsehen, erzeugen — alles, was die Oberflaeche auch kann.
 
@@ -5547,6 +5801,54 @@ def build_parser() -> argparse.ArgumentParser:
     _add_ablage(s)
     _add_globals(s, json_hilfe="vollstaendig als JSON (ohne die Bilder)")
     s.set_defaults(fn=cmd_studie)
+
+    s = sub.add_parser("platine",
+                       help="3-Phasen-B6-Leistungselektronik im Platinendesigner bauen "
+                            "(inkl. Live-Grafiken im Agenten-Lauffenster)")
+    _basis(s)
+    s.add_argument("--projekt",
+                   help="Motor-Projektkennung ('last' = juengstes Projekt)")
+    s.add_argument("--aktion", default="bauen",
+                   choices=("bauen", "kontext", "status"),
+                   help="bauen = komplette 3-Platinen-B6-Leistungselektronik anlegen & rendern; "
+                        "kontext = Motor-Eckdaten fuer ECAD; status = Dienst-Status")
+    s.add_argument("--layout", default="rohr",
+                   choices=("rohr", "linear", "stapel", "tube_radial", "stack"),
+                   help="Anordnung der 3 Platinen P1/P2/P3 (Vorgabe: rohr um Motor)")
+    s.add_argument("--name", default="",
+                   help="optionaler Name fuer das Platinen-Projekt (Vorgabe: inverter_<pid>)")
+    s.add_argument("--ohne-pcb", action="store_true",
+                   help="PCB-Placement-Optimierung & PCB-Bild ueberspringen")
+    s.add_argument("--ohne-bilder", action="store_true",
+                   help="keine PNG-Grafiken nach <projekt>/charts/ schreiben")
+    _add_ablage(s)
+    _add_globals(s, json_hilfe="Ausgabe als JSON")
+    s.set_defaults(fn=cmd_platine)
+
+    s = sub.add_parser("wissen",
+                       help="Projekt-Wissensgraph (V-Modell) abfragen, pflegen & exportieren")
+    _basis(s)
+    s.add_argument("--projekt",
+                   help="Projektkennung ('last' = juengstes Projekt)")
+    s.add_argument("--aktion", default="diagnose",
+                   choices=("diagnose", "zeige", "add", "link", "del", "export"),
+                   help="diagnose = Luecken & Befunde; zeige = Knotenliste; add/link/del = "
+                        "wissen.json pflegen; export = Offline-HTML wissensgraph.html")
+    s.add_argument("--typ", default="Entscheidung",
+                   help="Knotentyp bei --aktion add (z. B. Anforderung, Norm, Annahme, Entscheidung, Quelle, Befund)")
+    s.add_argument("--titel", default="", help="Titel / Aussage bei --aktion add")
+    s.add_argument("--label", default="", help="Kurzlabel (optional)")
+    s.add_argument("--text", default="", help="Begruendung / Auszug / Belegstelle")
+    s.add_argument("--status", default="offen", help="Status (offen, geprueft, verbindlich, verworfen)")
+    s.add_argument("--pfad", default="", help="optionaler Dateiverweis")
+    s.add_argument("--id", default="", help="Knoten-ID (fuer add-Update oder del)")
+    s.add_argument("--von", default="", help="Quellknoten-ID fuer --aktion link")
+    s.add_argument("--nach", default="", help="Zielknoten-ID fuer --aktion link oder add")
+    s.add_argument("--kante", default="betrifft",
+                   help="Kantentyp (betrifft, verifiziert_durch, legt_fest, belegt_durch, realisiert, eingabe_fuer)")
+    _add_ablage(s)
+    _add_globals(s, json_hilfe="Ausgabe als JSON")
+    s.set_defaults(fn=cmd_wissen)
 
     s = sub.add_parser("bericht",
                        help="Berichte nachsehen und erzeugen (Standard, Experten-Gremium, "

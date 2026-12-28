@@ -1019,6 +1019,54 @@ function kachelText(e){
                 `<pre>${esc(e.text)}</pre>` +
                 (e.gekuerzt ? `<div class="bu">gekürzt — ${e.voll} Zeichen insgesamt</div>` : '') +
                 (e.ablage ? `<div class="bu">📄 im Projekt: ${esc(e.ablage)}</div>` : '');
+  // Live-Links zu Platinendesigner & Wissensgraph direkt in der Kachel bedienbar
+  const _txt = String(e.text || '');
+  const _mP = _txt.match(/https?:\/\/127\.0\.0\.1:\d+\/designer(?:\?project=[A-Za-z0-9_.-]+)?/);
+  const _mW = _txt.match(/\/project\/[A-Za-z0-9_.-]+\/wissensgraph/);
+  if(_mP || _mW){
+    const bar = document.createElement('div');
+    bar.style.cssText = 'display:flex;flex-wrap:wrap;gap:6px;padding:7px 11px;border-top:1px solid var(--rand);background:var(--bg3)';
+    const box = document.createElement('div');
+    box.style.cssText = 'display:none;border-top:1px solid var(--rand);background:#0b1120';
+    const tog = (url, btn, a, b) => {
+      if(box.style.display !== 'none' && box.dataset.url === url){
+        box.style.display = 'none'; box.innerHTML = ''; box.dataset.url = ''; btn.textContent = a;
+      } else {
+        box.dataset.url = url;
+        box.innerHTML = `<iframe src="${esc(url)}" style="display:block;width:100%;height:460px;border:0" loading="lazy"></iframe>`;
+        box.style.display = ''; btn.textContent = b; runter($(SPALTEN.r));
+      }
+    };
+    const mkBtn = (txt, fn, prim) => {
+      const b = document.createElement('button');
+      b.textContent = txt; b.onclick = fn;
+      b.style.cssText = 'padding:4px 9px;border-radius:6px;font-size:12px;cursor:pointer;border:1px solid ' +
+        (prim ? '#7c3aed;background:#231b38;color:#e9d5ff' : 'var(--rand);background:var(--bg2);color:var(--tx)');
+      return b;
+    };
+    if(_mP){
+      const u = _mP[0];
+      const bL = mkBtn('👁 Live-Platinendesigner', () => tog(u, bL, '👁 Live-Platinendesigner', '✕ Vorschau ausblenden'), true);
+      const aE = document.createElement('a');
+      aE.href = u; aE.target = '_blank'; aE.rel = 'noopener';
+      aE.textContent = '🔌 Öffnen ↗';
+      aE.style.cssText = 'padding:4px 9px;border-radius:6px;font-size:12px;border:1px solid var(--rand);background:var(--bg2);color:#7db9e8;text-decoration:none';
+      bar.append(bL, aE);
+      if(SPALTEN.r === 'strom' && /platine/i.test(String(e.name || '') + ' ' + String(e.ablage || ''))){
+        tog(u, bL, '👁 Live-Platinendesigner', '✕ Vorschau ausblenden');
+      }
+    }
+    if(_mW){
+      const u = _mW[0];
+      const bW = mkBtn('🕸 Wissensgraph', () => tog(u, bW, '🕸 Wissensgraph', '✕ Graph ausblenden'), false);
+      const aW = document.createElement('a');
+      aW.href = u; aW.target = '_blank'; aW.rel = 'noopener';
+      aW.textContent = '🕸 Graph ↗';
+      aW.style.cssText = 'padding:4px 9px;border-radius:6px;font-size:12px;border:1px solid var(--rand);background:var(--bg2);color:#7db9e8;text-decoration:none';
+      bar.append(bW, aW);
+    }
+    k.append(bar, box);
+  }
   k.dataset.markeArt = e.fehler ? 'fehler' : 'ergebnis';
   k.dataset.markeText = (e.name || '') + ': ' + String(e.text || '').slice(0, 90);
   karte(k);
