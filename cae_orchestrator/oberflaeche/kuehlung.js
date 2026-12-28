@@ -775,6 +775,92 @@ async function fx3dDeleteSaved(rid) {
   fx3dRefreshSaved();
 }
 
+// ── 🌬 FluidX3D Luftspalt-Strömung & Ölnebel (Taylor-Couette + PARTICLES) ────
+let _fx3dLsKostenTimer = null;
+function _fx3dLsCfg() {
+  const v = (id, d) => { const el = document.getElementById(id); return el ? (+el.value || d) : d; };
+  return {
+    rpm: v('fx3d_ls_rpm', 16000),
+    zellen_spalt: v('fx3d_ls_zspalt', 12),
+    n_nuten: v('fx3d_ls_nuten', 2),
+    axial_fenster_mm: v('fx3d_ls_axial', 14),
+    u_axial_ms: v('fx3d_ls_uax', 2),
+    n_partikel: v('fx3d_ls_part', 6000),
+    dauer_ms: v('fx3d_ls_dauer', 1.2),
+  };
+}
+function _fx3dLsKosten() {
+  clearTimeout(_fx3dLsKostenTimer);
+  _fx3dLsKostenTimer = setTimeout(async () => {
+    const box = document.getElementById('fx3d_ls_kosten');
+    if (!box) return;
+    try {
+      const r = await fetch('/fluidx3d/luftspalt/kosten', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ geom: (typeof GEOM !== 'undefined' ? GEOM : {}), luftspalt: _fx3dLsCfg() }),
+      });
+      const p = await r.json();
+      box.innerHTML =
+        `<b>${p.nx}×${p.ny}×${p.nz}</b> = ${(p.zellen/1e6).toFixed(2)} Mio. Zellen · Δx=<b>${p.dx_mm} mm</b> · ` +
+        `<b>${p.vram_mb} MB</b> GPU (Vollmotor wäre ${p.vollmaschine_gb} GB)<br>` +
+        `u_θ=<b>${p.u_theta_ms} m/s</b> (Ma=${p.mach}) · Re_δ=<b>${p.re_spalt}</b> · ` +
+        `Ta=<b>${p.taylor}</b> (${p.regime}) · P_Windage(Luft, ref)≈<b>${p.p_wind_luft_W} W</b> · ` +
+        `${p.schritte_gesamt} LBM-Schritte (${p.dauer_ms} ms)`;
+    } catch (e) { box.textContent = '—'; }
+  }, 220);
+}
+async function startFluidx3dLuftspalt() {
+  const btn = document.getElementById('fx3d_ls_btn'), msg = document.getElementById('fx3d_ls_msg');
+  document.getElementById('fx3d_ls_results').style.display = 'none';
+  btn.disabled = true;
+  document.getElementById('fx3d_ls_progress_wrap').style.display = 'block';
+  document.getElementById('fx3d_ls_bar').style.width = '0%';
+  document.getElementById('fx3d_ls_log').textContent = '';
+  msg.style.color = '#9aa'; msg.textContent = '⏳ Starte Luftspalt-LBM…';
+  try {
+    const pid = (window._activeProject && window._activeProject.id) || '';
+    const body = { geom: (typeof GEOM !== 'undefined' ? GEOM : {}), luftspalt: _fx3dLsCfg() };
+    if (pid) body.project_id = pid;
+    const r = await fetch('/fluidx3d/luftspalt', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+    });
+    const j = await r.json();
+    if (!r.ok) { msg.style.color = '#e57'; msg.textContent = '⚠ ' + (j.error || 'Start fehlgeschlagen'); btn.disabled = false; return; }
+    document.getElementById('fx3d_ls_abort_btn').style.display = '';
+    _pollFx3dLuftspalt();
+  } catch (e) { msg.style.color = '#e57'; msg.textContent = '⚠ ' + e.message; btn.disabled = false; }
+}
+async function abortFluidx3dLuftspalt() {
+  try { await fetch('/fluidx3d/luftspalt/abort', { method: 'POST' }); } catch (e) {}
+}
+async function _pollFx3dLuftspalt() {
+  const btn = document.getElementById('fx3d_ls_btn'), msg = document.getElementById('fx3d_ls_msg');
+  try {
+    const s = await fetch('/fluidx3d/luftspalt/status').then(r => r.json());
+    document.getElementById('fx3d_ls_bar').style.width = (s.progress || 0) + '%';
+    const log = document.getElementById('fx3d_ls_log');
+    log.textContent = (s.log || []).join('\n'); log.scrollTop = log.scrollHeight;
+    if (s.status === 'running') { setTimeout(_pollFx3dLuftspalt, 1200); return; }
+    btn.disabled = false;
+    document.getElementById('fx3d_ls_abort_btn').style.display = 'none';
+    if (s.status === 'done' && s.result) {
+      const res = s.result, m = res.metrics || {}, p = res.params || {};
+      msg.style.color = '#5c6';
+      msg.textContent = `✓ Fertig (${res.laufzeit_s} s): u_Mittel=${m.u_mean_end_ms} m/s · Statorwand=${m.tropfen_statorwand_pct}% · Nutschlitz=${m.tropfen_nutschlitz_pct}%`;
+      const out = document.getElementById('fx3d_ls_results');
+      let h = '';
+      if (res.feld_b64) h += `<img src="data:image/png;base64,${res.feld_b64}" style="width:100%;border-radius:6px;margin-bottom:8px"/>`;
+      if (res.chart_b64) h += `<img src="data:image/png;base64,${res.chart_b64}" style="width:100%;border-radius:6px;margin-bottom:8px"/>`;
+      if (res.has_video && res.project_id) {
+        h += `<video controls autoplay loop muted playsinline style="width:100%;border-radius:6px" src="/project/${encodeURIComponent(res.project_id)}/fluidx3d/luftspalt/video?_t=${Date.now()}"></video>`;
+      }
+      out.innerHTML = h; out.style.display = 'block';
+    } else {
+      msg.style.color = '#e57'; msg.textContent = '⚠ ' + (s.error || s.status);
+    }
+  } catch (e) { btn.disabled = false; msg.style.color = '#e57'; msg.textContent = '⚠ ' + e.message; }
+}
+
 async function queueCfd() {
   const payload = await _cfdBuildPayload();
   await enqueueJobs([{ type: 'cfd', title: '🌊 OpenFOAM-VOF-Kühlung', payload }],

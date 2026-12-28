@@ -24,6 +24,8 @@ KERN_TESTS = [
     "test_experten_gremium.py",
     "test_sketch_bridge.py",
     "test_wissensgraph.py",
+    "test_vkn.py",
+    "test_fluidx3d_luftspalt.py",
     "test_llm.py",
     "test_modelle.py",
     "test_modellwahl.py",

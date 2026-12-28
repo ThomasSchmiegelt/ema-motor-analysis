@@ -7,7 +7,7 @@
 // Herausgeloest aus ema.html am 16.10.2026 -- unveraendert; siehe oberflaeche/LIESMICH.md.
 
 // ── Tab switching ──────────────────────────────────────────────────────────────
-const TABS = ['projekt','geo','betrieb','calc','live','designer','import','axial','getriebe','em3d','oil','cfd','fx3d','doku','spraytest','ki','jobs','results','compare','sketch','platine','wissen','agent','agenth','studio'];
+const TABS = ['projekt','geo','betrieb','calc','live','designer','import','axial','getriebe','em3d','oil','cfd','fx3d','doku','spraytest','ki','jobs','results','compare','sketch','platine','wissen','vkn','agent','agenth','studio'];
 // tabs that keep the live preview pane (field canvas) visible on the right
 const PREVIEW_TABS = new Set(['geo','betrieb','calc','live']);
 const PANEL_OF = {
@@ -18,7 +18,7 @@ const PANEL_OF = {
   em3d:'panel-em3d', oil:'panel-oil',
   cfd:'panel-cfd', fx3d:'panel-fx3d', doku:'panel-doku', spraytest:'panel-spraytest', ki:'panel-ki', jobs:'panel-jobs',
   results:'tab-results', compare:'tab-compare',
-  sketch:'panel-sketch', platine:'panel-platine', wissen:'panel-wissen',
+  sketch:'panel-sketch', platine:'panel-platine', wissen:'panel-wissen', vkn:'panel-vkn',
   agent:'panel-agent', agenth:'panel-agent-hermes', studio:'panel-agent-studio'
 };
 
@@ -368,13 +368,14 @@ function switchTab(name) {
   if (name === 'em3d' && typeof e3RefreshAnsichten === 'function') e3RefreshAnsichten();
   if (name === 'doku' && typeof brAktivieren === 'function') brAktivieren();
   if (name === 'cfd' && typeof _cfdSyncInherited === 'function') _cfdSyncInherited();
-  if (name === 'fx3d' && typeof _fx3dSyncInherited === 'function') { _fx3dSyncInherited(); _fx3dKosten(); fx3dRefreshSaved(); }
+  if (name === 'fx3d' && typeof _fx3dSyncInherited === 'function') { _fx3dSyncInherited(); _fx3dKosten(); if (typeof _fx3dLsKosten === 'function') _fx3dLsKosten(); fx3dRefreshSaved(); }
   if (name === 'spraytest' && typeof stRefresh === 'function') stRefresh();
   if (name === 'jobs' && typeof jobsActivate === 'function') jobsActivate();
   if (name === 'axial' && typeof axActivate === 'function') axActivate();
   if (name === 'sketch' && typeof sketchBridgeActivate === 'function') sketchBridgeActivate('sketch');
   if (name === 'platine' && typeof sketchBridgeActivate === 'function') sketchBridgeActivate('platine');
   if (name === 'wissen' && typeof wissenActivate === 'function') wissenActivate();
+  if (name === 'vkn' && typeof vknActivate === 'function') vknActivate();
   if (name === 'agent' && typeof agActivate === 'function') agActivate('pi');
   if (name === 'agenth' && typeof agActivate === 'function') agActivate('hermes');
   if (name === 'studio' && typeof agActivate === 'function') agActivate('studio');

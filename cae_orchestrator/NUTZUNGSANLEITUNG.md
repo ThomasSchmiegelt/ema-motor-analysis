@@ -273,6 +273,13 @@ Der Reiter **🕸 Wissen** (Route `/project/<pid>/wissensgraph`, auch direkt aus
 - **Live-Pflege (`wissen.json`):** Über **„＋ Wissen erfassen“** und **„🔗 Verknüpfen“** im Graph (oder `cae_cli.py wissen --aktion add|link`) lassen sich Anforderungen, Normen, Annahmen, Entscheidungen, Quellen und Befunde dauerhaft ergänzen.
 - **Analyse & Offline-Export:** Vier Ansichten (*V-Modell-Fluss*, *Cluster-Graph*, *Fokus / Ego*, *Explorer / Tabelle*), Suche, Folgen-/Herkunfts-/Pfad-Analyse, **Lücken & Diagnose** (offene Befunde, fehlende Rechenstufen, unverifizierte Anforderungen) und Export als eigenständige `<projekt>/wissensgraph.html`.
 
+##### Autonome VKN-Fachsubagenten: 📋 Ablaufplan (`ema_vkn.py` & `ema_vkn_runner.py`)
+
+Der Reiter **📋 Ablaufplan** (Route `/project/<pid>/vkn`, auch per **📋 VKN-Autopilot** direkt in der Kopfzeile des Agenten-Fensters und über `cae_cli.py plan`) steuert die Auslegung nach DIN 69900 / REFA vollautomatisch im Hintergrund:
+
+- **7 Fachrollen + 3 Konvergenzschleifen:** `V00-ZIEL` (Systemziele) → `V10-KONZEPT` (Konzept) → `V20-ELMAG` (Elmag, Blechpaket & Magnettaschen gemeinsam) → `V30-MECH` (Mechanik, Rotor-FEM & CAD) → `V40-THERM` (Kühlung & Thermik) → `V50-EM3D` (3D-ElmerFEM, optional im Scope `komplett`) → `V60-PLATINE` (3-Phasen-B6-Leistungselektronik) → `V70-QS` (Sicherheit, Wissensgraph & Bericht).
+- **Auto-Sync & Hintergrund-Autopilot:** Synchronisiert den VKN automatisch gegen die echten Projektdateien, startet auf Knopfdruck (**🚀 Hintergrund-Autopilot starten**) nacheinander isolierte Fach-Subagenten (frisches Kontextfenster pro Rolle, einheitliches LLM aus dem Header), prüft nach jedem Schritt deterministisch die realen Abnahme-Gates, löst bei Verletzungen automatisch `LOOP-01` (Mechanik → Elmag), `LOOP-02` (Thermik → Elmag) oder `LOOP-03` (3D-EM → Elmag) aus und rendert live `charts/vkn_status.png` sowie alle erzeugten Fachgrafiken ins rechte Lauffenster.
+
 #### Maschinenart
 
 Sie steht **vor** der Magnet-Topologie, weil sie die Entscheidung davor ist. Die Liste

@@ -345,6 +345,8 @@ def _chart_producer(fname: str, has_platine: list[str]) -> str | None:
         return "REC-EM"
     if any(k in fn for k in ("deform", "structural", "rotor", "stress", "connection")):
         return "REC-FEM"
+    if fn.startswith("fx3d_luftspalt_"):
+        return "REC-FX3D-LS"
     if "thermal" in fn:
         return "REC-THERM"
     if "drivecycle" in fn or "zyklus" in fn:
@@ -636,7 +638,8 @@ def collect_graph(
                 status="gerechnet",
                 werte={k: summ.get(k) for k in (
                     "P_max_kW", "P_cont_max_kW", "T_peak_max_Nm", "eta_max_pct",
-                    "B_gap_T", "Kt_Nm_A", "rpm_base",
+                    "vollast_eta", "B_gap_T", "Kt_Nm_per_A", "Kt_Nm_A",
+                    "saettigung_pct", "saettigung_engstelle", "rpm_base",
                 ) if summ.get(k) is not None},
             )
             gb.add_edge("IN-GEOM", "REC-EM", "eingabe_fuer", True)
@@ -651,8 +654,8 @@ def collect_graph(
                 pfad="eigener_satz" if os.path.isdir(os.path.join(project_dir, "eigener_satz")) else "results.json",
                 status="gerechnet",
                 werte={k: summ.get(k) for k in (
-                    "safety_factor_fem", "max_von_mises_MPa", "max_safe_rpm",
-                    "burst_rpm", "sf_burst",
+                    "safety_factor_fem", "fem_sigma_vm_MPa", "max_von_mises_MPa",
+                    "magnet_steg_sf", "max_safe_rpm", "burst_rpm", "sf_burst",
                 ) if summ.get(k) is not None},
             )
             gb.add_node("WZ-CCX", "Werkzeug", label="CalculiX (ccx)", titel="Struktur-FEM Löser CalculiX", status="genutzt")
@@ -660,7 +663,7 @@ def collect_graph(
             gb.add_edge("REC-FEM", "BT-ROTOR", "betrifft", True)
             gb.add_edge("REC-FEM", "WZ-CCX", "verwendet", True)
 
-        if res.get("thermal") or summ.get("T_winding_max_C") is not None or summ.get("T_magnet_max_C") is not None:
+        if res.get("thermal") or any(summ.get(k) is not None for k in ("T_winding_C", "T_magnet_C", "T_winding_max_C", "T_magnet_max_C")):
             present_stages.add("thermal")
             gb.add_node(
                 "REC-THERM", "Rechnung",
@@ -669,8 +672,9 @@ def collect_graph(
                 pfad="results.json",
                 status="gerechnet",
                 werte={k: summ.get(k) for k in (
+                    "T_winding_C", "T_magnet_C", "T_housing_C",
                     "T_winding_max_C", "T_magnet_max_C", "T_stator_max_C",
-                    "P_loss_total_W",
+                    "P_total_W", "P_loss_total_W",
                 ) if summ.get(k) is not None},
             )
             gb.add_edge("REC-EM", "REC-THERM", "eingabe_fuer", True)
@@ -887,21 +891,53 @@ def collect_graph(
                 if "ERG-SUMMARY" in gb.nodes:
                     gb.add_edge("ERG-SUMMARY", did, "erzeugt", True)
 
-    # ── 12. Automatische Befunde (ema_grenzen + QS-Urteil) ──────────────────
+        if os.path.isfile(os.path.join(project_dir, "fluidx3d_luftspalt", "result.json")):
+            ls_res = _read_json(os.path.join(project_dir, "fluidx3d_luftspalt", "result.json")) or {}
+            ls_p = ls_res.get("params") or {}
+            ls_m = ls_res.get("metrics") or {}
+            gb.add_node(
+                "REC-FX3D-LS", "Rechnung",
+                label="FluidX3D Luftspalt+Ölnebel",
+                titel=f"FluidX3D Taylor-Couette Luftspalt + Ölnebel ({ls_p.get('rpm', '?')} 1/min)",
+                pfad="fluidx3d_luftspalt/result.json",
+                status="gerechnet",
+                werte={k: v for k, v in (
+                    ("Drehzahl [1/min]", ls_p.get("rpm")),
+                    ("u_θ [m/s]", ls_p.get("u_theta_ms")),
+                    ("Re_Spalt", ls_p.get("re_spalt")),
+                    ("Taylor-Zahl", ls_p.get("taylor")),
+                    ("P_Windage_Luft [W]", ls_p.get("p_wind_luft_W")),
+                    ("Tröpfchen Statorwand [%]", ls_m.get("tropfen_statorwand_pct")),
+                    ("Tröpfchen Nutschlitz [%]", ls_m.get("tropfen_nutschlitz_pct")),
+                ) if v is not None},
+            )
+            gb.add_node("WZ-FX3D", "Werkzeug", label="FluidX3D (GPU LBM)", titel="OpenCL Lattice-Boltzmann Löser FluidX3D", status="genutzt")
+            gb.add_edge("IN-GEOM", "REC-FX3D-LS", "eingabe_fuer", True)
+            gb.add_edge("REC-FX3D-LS", "WZ-FX3D", "verwendet", True)
+            gb.add_edge("REC-FX3D-LS", "BT-MOTOR", "betrifft", True)
+
+    # ── 12. Automatische Befunde (ema_sicherheit + QS-Urteil) ───────────────
     try:
-        import ema_grenzen
+        import ema_sicherheit
         if res:
-            pruef = ema_grenzen.pruefe(res, meta=meta)
-            for idx, v in enumerate(pruef.get("verletzt") or [], 1):
-                bid = f"BEF-G{idx:02d}"
-                msg = str(v.get("grund") or v.get("name") or v) if isinstance(v, dict) else str(v)
+            pruef = ema_sicherheit.pruefen(res, meta)
+            idx_b = 0
+            for k_s in (pruef.get("kriterien") or []):
+                if k_s.get("ok") is not False:
+                    continue
+                idx_b += 1
+                bid = f"BEF-S{idx_b:02d}"
+                nm = str(k_s.get("name") or f"k{idx_b}")
+                tx = str(k_s.get("text") or nm)
+                schw = str(k_s.get("schwere") or "verletzt")
                 gb.add_node(
                     bid, "Befund",
-                    label=f"{bid}: {(v.get('name') if isinstance(v, dict) else msg)[:24]}",
-                    titel=f"Grenzwert verletzt: {msg[:130]}",
+                    label=f"{bid}: {nm[:22]}",
+                    titel=f"Sicherheit ({nm}): {tx[:125]}",
                     pfad="results.json",
-                    status="kritisch",
-                    auszug=msg,
+                    status="kritisch" if schw == "verletzt" else "hinweis",
+                    auszug=tx,
+                    werte={k: v for k, v in (("Kriterium", nm), ("Wert", k_s.get("wert")), ("Grenze", k_s.get("grenze")), ("Einheit", k_s.get("einheit"))) if v not in (None, "")},
                 )
                 gb.add_edge(bid, "ERG-SUMMARY", "betrifft", True)
                 gb.add_edge(bid, "BT-MOTOR", "betrifft", True)
@@ -921,6 +957,35 @@ def collect_graph(
                 auszug=str(qs.get("summary") or qs.get("note") or "")[:400],
             )
             gb.add_edge("BEF-QS", "BT-MOTOR", "betrifft", True)
+
+    # ── 12b. Vorgangsknotenplan (vkn.json) verknüpfen ───────────────────────
+    vkn_data = _read_json(os.path.join(project_dir, "vkn.json"))
+    if isinstance(vkn_data, dict) and vkn_data.get("knoten"):
+        v_meta = vkn_data.get("meta") or {}
+        v_sc = v_meta.get("status_counts") or {}
+        gb.add_node(
+            "VKN-PLAN", "Dokument",
+            label="Ablaufplan (VKN)",
+            titel=f"Vorgangsknotenplan & Subagenten-Status ({v_meta.get('scope', 'standard')})",
+            pfad="vkn.json",
+            status=f"erledigt {v_sc.get('erledigt', 0)}/{len(vkn_data['knoten'])}",
+            datum=str(v_meta.get("stand") or ""),
+            url=f"/project/{pid}/vkn",
+            werte={f"VKN_{k}": v for k, v in v_sc.items()},
+        )
+        gb.add_edge("VKN-PLAN", "BT-MOTOR", "betrifft", True)
+        for lp in vkn_data.get("feedback_loops") or []:
+            if lp.get("aktiv"):
+                lid = f"BEF-{lp['id']}"
+                gb.add_node(
+                    lid, "Befund",
+                    label=f"{lp['id']} ({lp.get('iter', 0)}/{lp.get('max_iter', 2)})",
+                    titel=f"Aktive Konvergenzschleife {lp['von']} → {lp['nach']}",
+                    pfad="vkn.json",
+                    status="offen",
+                    auszug=str(lp.get("letzter_grund") or lp.get("kriterium") or ""),
+                )
+                gb.add_edge(lid, "VKN-PLAN", "betrifft", True)
 
     # ── 13. Manuelles Projektwissen (<projekt>/wissen.json) einmischen ──────
     manual = load_manual(project_dir)

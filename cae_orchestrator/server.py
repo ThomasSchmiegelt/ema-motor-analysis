@@ -285,8 +285,14 @@ def cad_preview():
 def _run_cad_preview(data):
     from ema_pipeline import build_cad_preview, create_project_dir
     try:
-        proj_dir, proj_id = create_project_dir(
-            PROJECTS_ROOT, data.get("project_name") or "cad_vorschau")
+        reuse_id = (data or {}).get("project_id")
+        reuse_dir = (os.path.join(PROJECTS_ROOT, reuse_id)
+                     if reuse_id and _safe_name(reuse_id) else None)
+        if reuse_dir and os.path.isdir(reuse_dir):
+            proj_dir, proj_id = reuse_dir, reuse_id
+        else:
+            proj_dir, proj_id = create_project_dir(
+                PROJECTS_ROOT, data.get("project_name") or "cad_vorschau")
         _state["project_dir"] = proj_dir   # so /open_freecad + /download_step work
         _state["project_id"]  = proj_id
         _cad_state["result"]   = build_cad_preview(data, _cad_state, proj_dir)
@@ -818,6 +824,94 @@ def fluidx3d_kosten():
     return jsonify({"aufloesung": aufl, "vollmaschine": voll,
                     "strahl_mps": round(ema_fluidx3d.strahlgeschwindigkeit(
                         float(oil.get("pressure_bar", 3.0) or 3.0)), 2)})
+
+
+_fx3d_ls_state = {"status": "idle", "progress": 0, "log": [], "result": None, "error": None}
+_fx3d_ls_abort = {"v": False}
+
+
+@app.route("/fluidx3d/luftspalt/kosten", methods=["POST", "OPTIONS"])
+def fluidx3d_luftspalt_kosten():
+    """Kennzahlen (Re, Ta, Ma, Windage-Referenz, VRAM) fuer das FluidX3D-Luftspaltfenster."""
+    if request.method == "OPTIONS":
+        return "", 200
+    import ema_fluidx3d_luftspalt as LS
+    d = request.get_json(force=True) or {}
+    return jsonify(LS.luftspalt_parameter(d.get("geom") or {}, d.get("luftspalt") or {}))
+
+
+@app.route("/fluidx3d/luftspalt", methods=["POST", "OPTIONS"])
+def fluidx3d_luftspalt_start():
+    """Startet den FluidX3D-Luftspalt-Oelnebel-Lauf (MOVING_BOUNDARIES + SUBGRID + PARTICLES)."""
+    if request.method == "OPTIONS":
+        return "", 200
+    import fluidx3d_runner
+    if not fluidx3d_runner.FLUIDX3D_OK:
+        return jsonify({"error": fluidx3d_runner.INSTALL_HINT, "need_install": True}), 503
+    if _fx3d_ls_state["status"] == "running" or _fx3d_state["status"] == "running":
+        return jsonify({"error": "Es laeuft bereits ein FluidX3D-Lauf"}), 409
+    data = request.get_json(force=True) or {}
+    proj_dir, proj_id = _em3d_project_dir(data)
+    _fx3d_ls_abort["v"] = False
+    fluidx3d_runner.clear_abort()
+    _fx3d_ls_state.update({"status": "running", "progress": 0, "log": [],
+                           "result": None, "error": None})
+
+    def _run_ls():
+        import ema_fluidx3d_luftspalt as LS, traceback
+        def cb(msg, pct=None):
+            _fx3d_ls_state["log"].append(msg)
+            if pct is not None:
+                _fx3d_ls_state["progress"] = int(pct)
+        try:
+            res = LS.run_fluidx3d_luftspalt(data, proj_dir, progress_cb=cb,
+                                            cancel_cb=lambda: _fx3d_ls_abort["v"])
+            res["project_id"] = proj_id
+            _fx3d_ls_state["result"] = res
+            _fx3d_ls_state["status"] = "done"
+            _fx3d_ls_state["progress"] = 100
+        except Exception as e:
+            if _fx3d_ls_abort["v"] or "abgebrochen" in str(e).lower():
+                _fx3d_ls_state["log"].append("⛔ Abgebrochen.")
+                _fx3d_ls_state["status"] = "aborted"
+            else:
+                _fx3d_ls_state["error"] = str(e)
+                _fx3d_ls_state["log"].append("⚠ " + str(e))
+                _fx3d_ls_state["log"].append(traceback.format_exc()[:600])
+                _fx3d_ls_state["status"] = "error"
+
+    threading.Thread(target=_run_ls, daemon=True).start()
+    return jsonify({"status": "started", "project_id": proj_id}), 202
+
+
+@app.route("/fluidx3d/luftspalt/status")
+def fluidx3d_luftspalt_status():
+    return jsonify({k: _fx3d_ls_state[k]
+                    for k in ("status", "progress", "log", "result", "error")})
+
+
+@app.route("/fluidx3d/luftspalt/abort", methods=["POST", "OPTIONS"])
+def fluidx3d_luftspalt_abort():
+    if request.method == "OPTIONS":
+        return "", 200
+    import fluidx3d_runner
+    if _fx3d_ls_state.get("status") != "running":
+        return jsonify({"status": "idle"})
+    _fx3d_ls_abort["v"] = True
+    killed = fluidx3d_runner.abort_current()
+    _fx3d_ls_state["log"].append("⛔ Abbruch angefordert…")
+    return jsonify({"status": "aborting", "killed": bool(killed)})
+
+
+@app.route("/project/<pid>/fluidx3d/luftspalt/video")
+def project_fluidx3d_luftspalt_video(pid: str):
+    base = _fx3d_project_base(pid)
+    if not base:
+        return jsonify({"error": "Projekt nicht gefunden"}), 404
+    mp4 = os.path.join(base, "fluidx3d_luftspalt", "anim.mp4")
+    if not os.path.isfile(mp4):
+        return jsonify({"error": "Kein Luftspalt-Video vorhanden"}), 404
+    return send_file(mp4, mimetype="video/mp4")
 
 
 def _fx3d_project_base(pid):
@@ -3961,6 +4055,14 @@ from ema_wissensgraph import create_wissensgraph_blueprint as _create_wissen_bp
 app.register_blueprint(_create_wissen_bp(
     projects_root=PROJECTS_ROOT,
     safe_name=_safe_name,
+))
+
+# ── Vorgangsknotenplan (DIN 69900 / REFA) & Autonomer Hintergrund-Subagenten-Runner ──
+from ema_vkn_runner import create_vkn_blueprint as _create_vkn_bp
+app.register_blueprint(_create_vkn_bp(
+    projects_root=PROJECTS_ROOT,
+    safe_name=_safe_name,
+    default_model=LLM_MODEL,
 ))
 
 

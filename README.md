@@ -13,10 +13,11 @@ different stages of maturity that are *not* wired to each other today — see th
 "Wiring" column.
 
 **Topics:** electric motor · IPM · PMSM · induction motor · SynRM · wound-field synchronous machine (EESM) · salient pole · DC machine · traction motor · motor design · CAE · FEA ·
-finite element analysis · CalculiX · Z88Aurora · Code Aster · FreeCAD · Gmsh · Elmer · OpenFOAM ·
+finite element analysis · CalculiX · Z88Aurora · Code Aster · FreeCAD · Gmsh · Elmer · OpenFOAM · FluidX3D (GPU LBM) · Taylor-Couette airgap oil mist ·
 electromagnetics · 2D FDM field solver · topology optimisation (SKO/SIMP) · centrifugal
 rotor stress · lumped-parameter thermal network · drive cycle (WLTP) · design space
-exploration · pole/slot combination · magnet arrangement · local LLM ·
+exploration · pole/slot combination · magnet arrangement · power electronics (B6 inverter / KiCad 10) ·
+VKN (DIN 69900 / REFA) · autonomous subagents · V-model knowledge graph · local LLM (`muse-glimmer-1.5:ctx100k`, `qwen4:ctx100k`) ·
 Ollama · agent skill · PI · Hermes Agent · provenance tracking · SQLite
 
 ## What it produces
@@ -102,6 +103,62 @@ error on the vector potential (left), RMSE of the radial air-gap field against t
 rates (right). The rates are shown because runs with a cosine schedule must never be
 compared at the same epoch. This stage is not wired into the chain (see "Wiring").*
 
+### Autonomous VKN Subagents, Power Electronics & FluidX3D Airgap Oil Mist
+
+The figures below come from a live autonomous background VKN run on a fresh **120 kW
+traction PMSM** (`20261228_105527_120kW_Traktions_PSM`, 12-pole, 36-slot, stator OD
+240 mm, stack 150 mm, 800 V / 400 A, 12,000 rpm) orchestrated by `ema_vkn.py` /
+`ema_vkn_runner.py` (DIN 69900 / REFA) with isolated specialist subagents on local
+`muse-glimmer-1.5:ctx100k` — running end-to-end in **7 min 08 s** (24 charts + 97
+frames + 3-board inverter + V-model knowledge graph).
+
+<p align="center">
+  <img src="docs/bilder/vkn_ablaufplan.png" width="66%" alt="DIN 69900 / REFA VKN showing specialist subagents V00..V70, integrated power electronics V60-PLATINE, and active feedback loop LOOP-02">
+  <img src="docs/bilder/feld_120kw_psm.jpg" width="32%" alt="Transparent 2D magnetic field lines and flux density of the 12-pole, 36-slot 120 kW PMSM">
+</p>
+
+*Left: the live **VKN workflow (`📋 Ablaufplan` / `cae_cli.py plan`)** — seven
+specialist roles (`V00-ZIEL`, `V10-KONZEPT`, `V20-ELMAG` [electromagnetics + lamination
+pockets/slots combined], `V30-MECH`, `V40-THERM`, `V60-PLATINE`, `V70-QS`) plus three
+explicit convergence loops (`LOOP-01..03`). Notice that `V40-THERM` and `V70-QS`
+honestly refuse sign-off and trigger **`LOOP-02 (V40-THERM → V20-ELMAG)`** because
+`ema_sicherheit` catches the 103 °C magnet temperature against the 80 °C NdFeB N42 limit
+(and records all findings automatically in the **🕸 V-Model Knowledge Graph**,
+`/project/<pid>/wissensgraph`). Right: transparent 2D field-line render (`feldbild`)
+generated automatically during the `V20-ELMAG` subagent step.*
+
+<p align="center">
+  <img src="docs/bilder/platine_anordnung.png" width="49%" alt="3-board HV-800V radial tube arrangement around the 240 mm stator">
+  <img src="docs/bilder/platine_schaltplan.png" width="49%" alt="H/V-routed 3-phase B6 traction inverter schematic: 34 components, 242 wires, 34 junctions">
+</p>
+
+<p align="center">
+  <img src="docs/bilder/platine_pcb.png" width="60%" alt="HV/LV PCB placement with IEC 60664-1 clearance domains">
+</p>
+
+*Built automatically inside the VKN (`V60-PLATINE` / `cae_cli.py platine`) and streamed
+into the Agent's right-hand live pane together with an embedded interactive
+`platine-designer`: a **3-phase B6 traction inverter (`HV-800V`, 800 V / 400 A, 1200 V
+SiC MOSFETs, 5.7 kV isolated DESAT gate drivers, STM32G474 FOC, ISO1042 CAN-FD,
+Resolver)** across 3 radial boards (`P1` HV DC-link/DC-DC, `P2` B6 power stage, `P3`
+FOC controller) with 34 components, 242 orthogonal wires, 34 junctions and domain-coded
+HV/LV PCB placement.*
+
+<p align="center">
+  <img src="docs/bilder/fx3d_luftspalt_oelnebel.png" width="88%" alt="FluidX3D GPU LBM airgap Taylor-Couette flow with 6000 oil-mist droplets at 16,000 rpm">
+</p>
+
+***FluidX3D GPU LBM airgap flow + oil mist** (`cae_cli.py luftspalt` / tab 🌀 FluidX3D,
+`MOVING_BOUNDARIES + SUBGRID + PARTICLES + VOLUME_FORCE + FORCE_FIELD + FP16S`) run
+directly on the 120 kW PMSM geometry at **16,000 rpm** ($u_\theta = 158.0\text{ m/s}$,
+$\delta = 0.70\text{ mm}$, $\text{Re}_\delta = 5\,267$, $\text{Ta} = 205\,904$). A
+periodic 2-slot airgap window (472×39×172 = **3.17 M cells, 205 MB VRAM** — vs. 1,109 GB
+for the full machine) with 6,000 Lagrange oil droplets solves 13,536 steps in **4.7 s**
+on an RTX 3090: $u_\text{mean} = 80.9\text{ m/s}$ (against Couette theory $79.0\text{ m/s}$),
+with oil droplets migrating radially into the open stator slots. Scope note: Lagrange
+point particles capture oil-mist transport and slot trapping, **not** a closed wall oil
+film or droplet breakup.*
+
 ## Subprojects
 
 | Folder | What | Stack | Start |
@@ -116,7 +173,10 @@ compared at the same epoch. This stage is not wired into the chain (see "Wiring"
 
 | Connection | State |
 |---|---|
-| `cae_orchestrator` → **Ollama** `:11434` | **present** — report, chat, AI design, target-value optimiser, RAG embeddings |
+| `cae_orchestrator` → **Ollama** `:11434` | **present** — unified 100k LLM (`muse-glimmer-1.5:ctx100k` / `qwen4:ctx100k`) across report + expert panel & QS, chat, AI design, VKN specialist subagents, RAG embeddings |
+| `cae_orchestrator` ↔ **sketch-to-prompt / platine-designer** `:8765` | **present** — 3D motor STL export (`✏️ 3D-Sketch`), 1-click 3-phase B6 inverter builder (`🔌 Platine`, `cae_cli.py platine`), live 3-stage PNGs + embedded live designer in the Agent right-hand pane |
+| `cae_orchestrator` → **FluidX3D** (GPU LBM) | **present** — winding-head oil spray (`SURFACE`) and periodic airgap Taylor-Couette + oil mist (`MOVING_BOUNDARIES + SUBGRID + PARTICLES`, `cae_cli.py luftspalt`); isolated working copy outside repo |
+| `cae_orchestrator` internal (**VKN & Knowledge Graph**) | **present** — DIN 69900 / REFA VKN + autonomous background subagent runner (`📋 Ablaufplan`, `cae_cli.py plan`) coupled with interactive V-model project knowledge graph (`🕸 Wissen`, `cae_cli.py wissen`, `wissen.json` + offline HTML) |
 | `cae_orchestrator` → **physics_surrogate** `:5300` | **read-only** — the 🧠 tab polls `/health` and plots `history.csv`. There is **no** inference path: `/predict/*` returns a hardcoded 503, and the `ema_surrogate.py` client its own README advertises does not exist |
 | `cae_orchestrator` ↔ **pikogk** `:5266` | **absent.** Grepping the orchestrator for `5266`/`pikogk` returns nothing. `pikogk/INTEGRATION.md` documents the contract for a link that was never built |
 | `cae_orchestrator` ↔ **connection_detection** | **absent.** The JSON export carries `tie`/`contact` labels for multi-body CalculiX, but no consumer is written anywhere in this repo |

@@ -17,9 +17,11 @@ Teilprojekte in unterschiedlichem Reifegrad, die *heute* nicht miteinander
 verdrahtet sind — siehe die Spalte „Verbindung".
 
 **Stichworte:** E-Maschine · IPM · PMSM · Traktionsmotor · Motorauslegung · CAE · FEM ·
-CalculiX · Z88Aurora · FreeCAD · Gmsh · Elmer · OpenFOAM · Elektromagnetik ·
+CalculiX · Z88Aurora · FreeCAD · Gmsh · Elmer · OpenFOAM · FluidX3D (GPU-LBM) · Taylor-Couette-Luftspalt & Ölnebel · Elektromagnetik ·
 2D-FDM-Feldlöser · Topologieoptimierung (SKO/SIMP) · Fliehkraft-Rotorfestigkeit ·
-Wärmenetzwerk · Fahrzyklus (WLTP) · lokales Sprachmodell · Ollama · Agenten-Skill ·
+Wärmenetzwerk · Fahrzyklus (WLTP) · Leistungselektronik (B6-Inverter / KiCad 10) ·
+Vorgangsknotenplan (DIN 69900 / REFA) · autonome Fach-Subagenten · V-Modell-Wissensgraph ·
+lokales Sprachmodell (`muse-glimmer-1.5:ctx100k`, `qwen4:ctx100k`) · Ollama · Agenten-Skill ·
 PI · Hermes Agent · Herkunftsnachweis · SQLite
 
 ## Was dabei herauskommt
@@ -109,6 +111,62 @@ nicht erreicht) und die Lernraten (rechts). Die Raten stehen dabei, weil Läufe 
 Kosinus-Lernrate nie bei gleicher Epoche verglichen werden dürfen. Diese Stufe ist
 nicht in die Kette verdrahtet (siehe „Zusammenspiel“).*
 
+### Autonome VKN-Fachsubagenten, Leistungselektronik & FluidX3D-Luftspalt (Ölnebel)
+
+Die folgenden Bilder stammen aus einem echten, vollautomatischen Hintergrund-VKN-Lauf
+einer neuen **120-kW-Traktions-PSM** (`20261228_105527_120kW_Traktions_PSM`, 12 Pole,
+36 Nuten, Stator-AD 240 mm, Paketlänge 150 mm, 800 V / 400 A, 12.000 1/min), gesteuert
+von `ema_vkn.py` / `ema_vkn_runner.py` (DIN 69900 / REFA) mit isolierten
+Fach-Subagenten auf lokalem `muse-glimmer-1.5:ctx100k` — komplett in **7 min 08 s**
+(24 Grafiken + 97 Frames + 3-Platinen-Inverter + V-Modell-Wissensgraph).
+
+<p align="center">
+  <img src="docs/bilder/vkn_ablaufplan.png" width="66%" alt="Vorgangsknotenplan DIN 69900 / REFA mit Fach-Subagenten V00..V70, Leistungselektronik V60-PLATINE und aktivem Feedback-Loop LOOP-02">
+  <img src="docs/bilder/feld_120kw_psm.jpg" width="32%" alt="Durchsichtiges 2D-Magnetfeldbild (Feldlinien & Flussdichte) der 12-poligen 120-kW-PSM">
+</p>
+
+*Links: der **Vorgangsknotenplan (`📋 Ablaufplan` / `cae_cli.py plan`)** mit sieben
+Fachrollen (`V00-ZIEL`, `V10-KONZEPT`, `V20-ELMAG` [Elmag + Blechpaket/Magnettaschen
+gemeinsam], `V30-MECH`, `V40-THERM`, `V60-PLATINE`, `V70-QS`) und drei expliziten
+Konvergenzschleifen (`LOOP-01..03`). Bewusst sichtbar: `V40-THERM` und `V70-QS`
+verweigern die Freigabe und lösen automatisch **`LOOP-02 (V40-THERM → V20-ELMAG)`**
+aus, weil `ema_sicherheit` die 103 °C Magnettemperatur gegen die 80-°C-Grenze von
+NdFeB N42 aufdeckt (alle Befunde erscheinen zugleich als rote Knoten im **🕸
+Projekt-Wissensgraph**, `/project/<pid>/wissensgraph`). Rechts: das im Schritt
+`V20-ELMAG` automatisch erzeugte 2D-Magnetfeldlinienbild (`feldbild`).*
+
+<p align="center">
+  <img src="docs/bilder/platine_anordnung.png" width="49%" alt="3-Platinen-Rohranordnung (HV-800V) um den 240-mm-Stator">
+  <img src="docs/bilder/platine_schaltplan.png" width="49%" alt="H/V-optimierter 3-Phasen-B6-Inverter-Schaltplan: 34 Bauteile, 242 Leitungen, 34 Knoten">
+</p>
+
+<p align="center">
+  <img src="docs/bilder/platine_pcb.png" width="60%" alt="HV/LV-PCB-Placement mit IEC 60664-1 Isolationsbereichen">
+</p>
+
+*Im VKN (`V60-PLATINE` / `cae_cli.py platine`) automatisch gebaut und samt
+eingebettetem Live-`platine-designer` direkt ins rechte Lauffenster des Agenten
+gestreamt: ein **3-Phasen-B6-Traktionsinverter (`HV-800V`, 800 V / 400 A, 1200-V-SiC-MOSFETs,
+5,7-kV-DESAT-Treiber, STM32G474-FOC, ISO1042 CAN-FD, Resolver)** auf 3 Platinen um
+den Stator (`P1` HV-Zwischenkreis/DC-DC, `P2` B6-Leistungsstufe, `P3` FOC-Controller)
+mit 34 Bauteilen, 242 orthogonalen H/V-Leitungen, 34 Knoten und domänenfarbigem
+HV/LV-PCB-Placement.*
+
+<p align="center">
+  <img src="docs/bilder/fx3d_luftspalt_oelnebel.png" width="88%" alt="FluidX3D GPU-LBM Luftspalt-Strömung (Taylor-Couette) mit 6000 Öltröpfchen bei 16.000 1/min">
+</p>
+
+***FluidX3D GPU-LBM Luftspaltströmung + Ölnebel** (`cae_cli.py luftspalt` / Tab 🌀 FluidX3D,
+`MOVING_BOUNDARIES + SUBGRID + PARTICLES + VOLUME_FORCE + FORCE_FIELD + FP16S`) direkt
+auf der 120-kW-PSM-Geometrie bei **16.000 1/min** ($u_\theta = 158{,}0\,\text{m/s}$,
+$\delta = 0{,}70\,\text{mm}$, $\text{Re}_\delta = 5\,267$, $\text{Ta} = 205\,904$).
+Ein periodischer 2-Nuten-Ausschnitt (472×39×172 = **3,17 Mio. Zellen, 205 MB VRAM** —
+der Vollmotor bräuchte 1.109 GB) mit 6.000 Lagrange-Öltröpfchen rechnet 13.536
+Zeitschritte in **4,7 s** auf einer RTX 3090: $u_\text{Mittel} = 80{,}9\,\text{m/s}$
+(Couette-Theorie $79{,}0\,\text{m/s}$), Öltröpfchen wandern sichtbar in die offenen
+Statornutschlitze. Ehrliche Abgrenzung: Lagrange-Punktpartikel bilden Ölnebel-Transport
+und Nut-Anreicherung ab, **keinen** geschlossenen Wand-Ölfilm und keinen Tropfenzerfall.*
+
 ## Teilprojekte
 
 | Ordner | Was | Stack | Start |
@@ -123,7 +181,10 @@ nicht in die Kette verdrahtet (siehe „Zusammenspiel“).*
 
 | Verbindung | Stand |
 |---|---|
-| `cae_orchestrator` → **Ollama** `:11434` | **vorhanden** — Bericht, Chat, KI-Auslegung, Zielwertoptimierung, RAG-Embeddings |
+| `cae_orchestrator` → **Ollama** `:11434` | **vorhanden** — einheitliches 100k-LLM (`muse-glimmer-1.5:ctx100k` / `qwen4:ctx100k`) für Bericht, Experten-Gremium + QS, Chat, KI-Auslegung, VKN-Fachsubagenten & RAG-Embeddings |
+| `cae_orchestrator` ↔ **sketch-to-prompt / platine-designer** `:8765` | **vorhanden** — 3D-Motor-STL-Export (`✏️ 3D-Sketch`), 1-Klick-B6-Leistungselektronik (`🔌 Platine`, `cae_cli.py platine`), 3 Live-Grafiken + eingebetteter Platinendesigner im rechten Agenten-Lauffenster |
+| `cae_orchestrator` → **FluidX3D** (GPU-LBM) | **vorhanden** — Wickelkopf-Spritzöl (`SURFACE`) sowie periodischer Luftspalt + Ölnebel (`MOVING_BOUNDARIES + SUBGRID + PARTICLES`, `cae_cli.py luftspalt`); getrennte Arbeitskopien außerhalb des Repos |
+| `cae_orchestrator` intern (**VKN & Wissensgraph**) | **vorhanden** — DIN-69900-/REFA-VKN + autonomer Hintergrund-Subagenten-Runner (`📋 Ablaufplan`, `cae_cli.py plan`) gekoppelt an den V-Modell-Projekt-Wissensgraph (`🕸 Wissen`, `cae_cli.py wissen`, `wissen.json` + Offline-HTML) |
 | `cae_orchestrator` → **physics_surrogate** `:5300` | **nur lesend** — der Tab 🧠 KI-Training zeigt Trainingsläufe und pollt `/health` (`ema_ki_training.py`). Einen Inferenzpfad gibt es nicht: `/predict/*` antwortet fest mit 503, ein `ema_surrogate.py` existiert nicht. Umgekehrt benutzt der Datensatzgenerator die **echte** Rasterisierung des Orchestrators über `PYTHONPATH` |
 | `cae_orchestrator` ↔ **pikogk** `:5266` | **nicht vorhanden.** Im Orchestrator steht kein einziger Verweis auf `:5266` oder `pikogk`. `pikogk/INTEGRATION.md` beschreibt den HTTP-Vertrag *für den Fall*, dass die Kopplung einmal gebaut wird — sie ist es nicht. Auch fachlich disjunkt: Zylinderköpfe gegen IPM-E-Maschinen |
 | `cae_orchestrator` ↔ **connection_detection** | **nicht vorhanden.** Der JSON-Export trägt `tie`/`contact`-Marken für Multi-Body-CalculiX, aber der Verbraucher ist nirgends geschrieben — der Export endet heute in der Datei. Geteilt wird nur die FreeCAD-Toolchain |

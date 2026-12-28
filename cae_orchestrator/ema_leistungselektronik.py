@@ -646,7 +646,7 @@ def render_arrangement_png(design: dict[str, Any], out_path: str) -> str:
         ("Frequenzen", f"f_el = {f_el:.0f} Hz @ {float(specs.get('rpm_max') or 0):.0f} 1/min · f_sw = {f_sw:.1f} kHz"),
         ("Halbleiter", str(cls.get("fet") or "–")),
         ("Gate-Treiber", str(cls.get("drv") or "–")),
-        ("Isolation IEC 60664-1", f"Luft-/Kriechstrecke ≥ {cls.get('clearance_mm', '–')} mm"),
+        ("IEC 60664-1", f"Luft-/Kriechstrecke ≥ {cls.get('clearance_mm', '–')} mm"),
         ("Kühlung / Bauraum", f"{specs.get('cooling', '–')} · Ø{od:.0f}×{axial_len:.0f} mm"),
         ("Verbinder", str(arr.get("connector_type") or "–")),
     ]
@@ -655,7 +655,7 @@ def render_arrangement_png(design: dict[str, Any], out_path: str) -> str:
     y = 0.89
     for k, v in rows:
         ax2.text(0.0, y, k + ":", fontsize=8.3, fontweight="bold", color="#475569", va="top", transform=ax2.transAxes)
-        ax2.text(0.36, y, v, fontsize=8.3, color="#0f172a", va="top", transform=ax2.transAxes)
+        ax2.text(0.42, y, v, fontsize=8.3, color="#0f172a", va="top", transform=ax2.transAxes)
         y -= 0.072
 
     y -= 0.03

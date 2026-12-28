@@ -784,7 +784,15 @@ def cmd_run(args) -> int:
     # das muss nicht dasselbe sein; dann liegen 2D und 3D derselben Maschine in
     # zwei Projekten und ``em3d.compare_2d`` vergleicht zwei Fremde. Steht der
     # Schluessel erst einmal im Payload, ist er auch mit ``--set`` erreichbar.
-    if args.stage in ("em3d", "em3d_sweep"):
+    # Explizites Zielprojekt (`--projekt <id>`) in den Payload uebernehmen,
+    # damit auch ``run analyse --frisch --projekt <id>`` oder ``run cad --projekt <id>``
+    # direkt in ein vorher angelegtes Projekt schreiben (reuse_id in server.py).
+    if getattr(args, "projekt", None):
+        pdir_ziel = _projekt_pfad(args.projekt)
+        if not pdir_ziel:
+            return _die(f"Zielprojekt '{args.projekt}' nicht gefunden.", EXIT_USAGE)
+        payload["project_id"] = os.path.basename(pdir_ziel)
+    elif args.stage in ("em3d", "em3d_sweep"):
         pid = getattr(args, "_pid", "")
         if pid and not payload.get("project_id"):
             payload["project_id"] = pid
@@ -4152,6 +4160,258 @@ def cmd_platine(args) -> int:
     return EXIT_OK
 
 
+def cmd_luftspalt(args) -> int:
+    """FluidX3D-Luftspaltstroemung + Oelnebel (Taylor-Couette, MOVING_BOUNDARIES + SUBGRID + PARTICLES)."""
+    import ema_fluidx3d_luftspalt as LS
+
+    payload = _load_payload(args)
+    geom = payload.get("geom") or {}
+    cfg = {
+        "rpm": args.rpm,
+        "zellen_spalt": args.zellen_spalt,
+        "n_nuten": args.nuten,
+        "axial_fenster_mm": args.axial_mm,
+        "u_axial_ms": args.u_axial,
+        "n_partikel": args.partikel,
+        "dauer_ms": args.dauer_ms,
+        "bilder": args.bilder,
+    }
+    params = LS.luftspalt_parameter(geom, cfg)
+    if args.kosten:
+        if args.json:
+            emit(params, args)
+        else:
+            print(f"LUFTSPALT-LBM (Vorschau)  n={params['rpm']} 1/min  u_theta={params['u_theta_ms']} m/s (Ma={params['mach']})")
+            print(f"Spalt={params['spalt_mm']} mm · Re={params['re_spalt']} · Ta={params['taylor']} ({params['regime']})")
+            print(f"Gitter={params['nx']}x{params['ny']}x{params['nz']} ({params['zellen']/1e6:.2f} Mio. Zellen, {params['vram_mb']} MB VRAM; Vollmotor={params['vollmaschine_gb']} GB)")
+            print(f"P_Windage(Luft, ref)={params['p_wind_luft_W']} W · Schritte={params['schritte_gesamt']} ({params['dauer_ms']} ms)")
+        return EXIT_OK
+
+    pid_arg = getattr(args, "projekt", "") or getattr(args, "from_project", "") or getattr(args, "_pid", "") or ""
+    pdir = _projekt_pfad(pid_arg)
+    if not pdir:
+        return _die("Fuer den FluidX3D-Luftspaltlauf braucht es ein Zielprojekt: --projekt <id> (oder --from-project).", EXIT_USAGE)
+    pid = os.path.basename(pdir)
+    try:
+        res = LS.run_fluidx3d_luftspalt(
+            {"geom": geom, "luftspalt": cfg}, pdir,
+            progress_cb=(lambda m, p=None: None) if args.json else (lambda m, p=None: print(f"  {m}")),
+        )
+    except Exception as e:
+        return _die(f"FluidX3D-Luftspaltlauf fehlgeschlagen: {e}", EXIT_REMOTE)
+    m = res.get("metrics") or {}
+    text = (
+        f"FLUIDX3D LUFTSPALT + OELNEBEL  {pid}  ({params['rpm']:.0f} 1/min, u_theta={params['u_theta_ms']} m/s)\n"
+        f"Re={params['re_spalt']} · Ta={params['taylor']} ({params['regime']}) · P_Windage(Luft,ref)={params['p_wind_luft_W']} W\n"
+        f"u_Mittel={m.get('u_mean_end_ms')} m/s · Taylor |u_r|={m.get('v_taylor_end_ms')} m/s · "
+        f"Troepfchen: Rotor={m.get('tropfen_rotor_pct')}% / Spalt={m.get('tropfen_spalt_pct')}% / "
+        f"Statorwand={m.get('tropfen_statorwand_pct')}% / Nutschlitz={m.get('tropfen_nutschlitz_pct')}%\n"
+        f"Charts: {', '.join(res.get('charts') or [])}"
+    )
+    _ablegen(args, "luftspalt", text, daten={k: v for k, v in res.items() if not k.endswith("_b64")}, ok=True, pid=pid)
+    if args.json:
+        emit({k: v for k, v in res.items() if not k.endswith("_b64")}, args)
+    else:
+        print(text)
+    return EXIT_OK
+
+
+def cmd_plan(args) -> int:
+    """Vorgangsknotenplan (VKN nach DIN 69900 / REFA) & autonomer Fach-Subagenten-Autopilot.
+
+    Steuert den phasen- und domaenenorientierten E-Maschinen-Ablauf
+    (V00-ZIEL -> V10-KONZEPT -> V20-ELMAG -> V30-MECH -> V40-THERM ->
+    V50-EM3D -> V60-PLATINE -> V70-QS) samt expliziten Feedback-Loops.
+
+    Exit: 0 = ok, 1 = Fehler, 2 = Bedienfehler.
+    """
+    import ema_vkn as VKN
+    import ema_vkn_runner as VR
+
+    pid_arg = getattr(args, "projekt", "") or getattr(args, "from_project", "") or getattr(args, "_pid", "") or ""
+    pdir = _projekt_pfad(pid_arg)
+    if not pdir:
+        return _die("Fuer 'plan' braucht es ein Projekt: --projekt <id> (oder --from-project / 'last').", EXIT_USAGE)
+    pid = os.path.basename(pdir)
+    aktion = args.aktion
+    scope = args.scope
+
+    if aktion in ("pruefe", "nachfordern", "uebergeben"):
+        if not args.von or not args.nach:
+            return _die(f"Fuer '--aktion {aktion}' sind --von und --nach erforderlich.", EXIT_USAGE)
+        try:
+            vkn = VKN.update_edge_status(pdir, von=args.von, nach=args.nach, aktion=aktion, notiz=args.notiz or "")
+        except ValueError as e:
+            return _die(str(e), EXIT_USAGE)
+        if args.json:
+            emit({"ok": True, "projekt": pid, "vkn": vkn}, args)
+        else:
+            print(f"VKN-Kante aktualisiert: {args.von} -> {args.nach} ({aktion})")
+        return EXIT_OK
+
+    if aktion == "export":
+        out = VKN.export_html(pdir)
+        rel = os.path.relpath(out, os.path.dirname(pdir))
+        text = f"VKN EXPORT  {pid}\nOffline-HTML: {rel}\nLive-Ansicht: /project/{pid}/vkn"
+        _ablegen(args, "plan", text, daten={"path": rel}, ok=True, pid=pid)
+        print(json.dumps({"ok": True, "path": rel}, ensure_ascii=False) if args.json else text)
+        return EXIT_OK
+
+    if aktion == "auftrag":
+        vkn = VKN.sync_from_project(pdir, scope=scope, save=True)
+        nid = args.knoten
+        if not nid:
+            ready = VKN.next_ready_nodes(vkn)
+            if not ready:
+                print(f"Keine offenen/startbereiten Knoten im Scope '{scope}' fuer {pid}.")
+                return EXIT_OK
+            nid = ready[0]["id"]
+        try:
+            brief = VKN.build_subagent_brief(pdir, vkn, nid, user_goal=args.ziel or "")
+        except ValueError as e:
+            return _die(str(e), EXIT_USAGE)
+        if args.json:
+            emit(brief, args)
+        else:
+            print(brief["task_prompt"])
+        return EXIT_OK
+
+    if aktion == "stop":
+        server_url = getattr(args, "url", None) or DEFAULT_URL
+        stopped = False
+        try:
+            req = urllib.request.Request(
+                f"{server_url.rstrip('/')}/project/{pid}/vkn/auto_stop",
+                data=b"{}", headers={"Content-Type": "application/json"}, method="POST",
+            )
+            with urllib.request.urlopen(req, timeout=10.0) as r:
+                stopped = bool(json.loads(r.read().decode("utf-8")).get("stopped"))
+        except Exception:
+            stopped = VR.stop_autopilot(pid)
+        print(f"VKN-Autopilot {pid}: {'gestoppt' if stopped else 'lief nicht'}")
+        return EXIT_OK
+
+    if aktion == "auto":
+        # Bei laufendem Server ueber HTTP im Server-Hintergrund starten, sonst lokal ausfuehren
+        server_url = getattr(args, "url", None) or DEFAULT_URL
+        payload = {
+            "scope": scope,
+            "engine": args.modus,
+            "model": args.modell or "",
+            "goal": args.ziel or "",
+            "node_id": args.knoten or None,
+        }
+        started_remote = False
+        if not args.lokal:
+            try:
+                req = urllib.request.Request(
+                    f"{server_url.rstrip('/')}/project/{pid}/vkn/auto_start",
+                    data=json.dumps(payload, ensure_ascii=False).encode("utf-8"),
+                    headers={"Content-Type": "application/json"},
+                    method="POST",
+                )
+                with urllib.request.urlopen(req, timeout=10.0) as r:
+                    resp = json.loads(r.read().decode("utf-8"))
+                    started_remote = bool(resp.get("ok"))
+            except Exception:
+                started_remote = False
+
+        if started_remote:
+            msg = (
+                f"VKN-Autopilot im Server-Hintergrund gestartet: {pid} "
+                f"(Scope={scope}, Modus={args.modus})\nLive-Ansicht: /project/{pid}/vkn"
+            )
+            if args.wait:
+                ab = 0
+                while True:
+                    time.sleep(1.5)
+                    try:
+                        with urllib.request.urlopen(
+                            f"{server_url.rstrip('/')}/project/{pid}/vkn/status?ab={ab}", timeout=10.0
+                        ) as r:
+                            st = json.loads(r.read().decode("utf-8"))
+                    except Exception:
+                        break
+                    for ev in st.get("events") or []:
+                        if not args.json:
+                            print(f"  [{ev.get('zeit')}] {ev.get('symbol')} {ev.get('knoten')}: {ev.get('text', '').splitlines()[0][:120]}")
+                    ab = int(st.get("next_idx", ab))
+                    if not st.get("running"):
+                        break
+            if args.json:
+                emit({"ok": True, "projekt": pid, "remote": True, "url": f"/project/{pid}/vkn"}, args)
+            else:
+                print(msg)
+            return EXIT_OK
+
+        # Lokaler Hintergrund-Lauf (wartet im Prozess bis fertig)
+        try:
+            runner = VR.start_autopilot(
+                pdir,
+                scope=scope,
+                engine=args.modus,
+                model=args.modell or "",
+                goal=args.ziel or "",
+                single_node=args.knoten or None,
+            )
+        except RuntimeError as e:
+            return _die(str(e), EXIT_REMOTE)
+        ab = 0
+        while runner.running:
+            time.sleep(0.4)
+            st = runner.status_dict(ab=ab)
+            for ev in st["events"]:
+                if not args.json:
+                    first = (ev.get("text") or "").splitlines()[0][:120] if ev.get("text") else ""
+                    print(f"  [{ev['zeit']}] {ev['symbol']} {ev['knoten']}: {first}")
+            ab = st["next_idx"]
+        st = runner.status_dict(ab=ab)
+        for ev in st["events"]:
+            if not args.json:
+                first = (ev.get("text") or "").splitlines()[0][:120] if ev.get("text") else ""
+                print(f"  [{ev['zeit']}] {ev['symbol']} {ev['knoten']}: {first}")
+        text = f"VKN-AUTOPILOT {pid} abgeschlossen · /project/{pid}/vkn"
+        _ablegen(args, "plan", text, daten=st["vkn"]["meta"], ok=True, pid=pid)
+        if args.json:
+            emit(st, args)
+        else:
+            print(text)
+        return EXIT_OK
+
+    # status | naechste
+    vkn = VKN.sync_from_project(pdir, scope=scope, save=True)
+    ready = VKN.next_ready_nodes(vkn)
+    if args.json:
+        emit({"projekt": pid, "scope": scope, "naechste": ready, "vkn": vkn}, args)
+        return EXIT_OK
+
+    sc = (vkn.get("meta") or {}).get("status_counts") or {}
+    zeilen = [
+        f"VORGANGSKNOTENPLAN (VKN)  {pid}  [Scope: {scope}]",
+        f"Stand: erledigt={sc.get('erledigt', 0)} · aktiv={sc.get('in_arbeit', 0)} · "
+        f"startbereit={sc.get('startbereit', 0)} · nachgefordert={sc.get('nachgefordert', 0)} · "
+        f"offen={sc.get('offen', 0)}",
+        "",
+    ]
+    for k in vkn["knoten"]:
+        if aktion == "naechste" and k["status"] not in ("startbereit", "nachgefordert", "in_arbeit"):
+            continue
+        zeilen.append(
+            f"  [{k['stufe']}] {k['id']:<12} {k['status']:<14} {k['rolle']:<30}  {k.get('gate_ergebnis', '')[:58]}"
+        )
+    if ready:
+        zeilen.append("")
+        zeilen.append("Naechster Subagent: " + ", ".join(f"{r['id']} ({r['rolle']})" for r in ready))
+    loops_akt = [lp for lp in vkn.get("feedback_loops", []) if lp.get("aktiv")]
+    if loops_akt:
+        zeilen.append("Aktive Loops: " + ", ".join(f"{lp['id']} ({lp['von']}->{lp['nach']})" for lp in loops_akt))
+    zeilen.append(f"VKN-Ansicht: /project/{pid}/vkn")
+    text = "\n".join(zeilen)
+    _ablegen(args, "plan", text, daten=vkn["meta"], ok=True, pid=pid)
+    print(text)
+    return EXIT_OK
+
+
 def cmd_wissen(args) -> int:
     """Projekt-Wissensgraph (V-Modell) auslesen, diagnostizieren, pflegen und exportieren.
 
@@ -5085,6 +5345,9 @@ def build_parser() -> argparse.ArgumentParser:
     g.add_argument("--frisch", action="store_true",
                    help="neutraler Grundpayload aus den Schemavorgaben, ohne Altprojekt "
                         "— der richtige Start fuer eine NEUE Auslegung")
+    s.add_argument("--projekt",
+                   help="bestehendes Zielprojekt (Ordner unter ~/cae_projekte/<id>), "
+                        "in das gerechnet wird — auch zusammen mit --frisch")
     s.add_argument("--set", action="append", metavar="KEY=WERT",
                    help="einzelnen Parameter aendern, mehrfach angebbar. Geprueft gegen "
                         "'geom'. Punktpfade erlaubt (vehicle.mass_kg=1600)")
@@ -5620,6 +5883,9 @@ def build_parser() -> argparse.ArgumentParser:
     g.add_argument("--frisch", action="store_true",
                    help="neutraler Grundpayload aus den Schemavorgaben, ohne Altprojekt "
                         "— der richtige Start fuer eine NEUE Auslegung")
+    s.add_argument("--projekt",
+                   help="bestehendes Zielprojekt (Ordner unter ~/cae_projekte/<id>), "
+                        "in das gerechnet wird — auch zusammen mit --frisch")
     s.add_argument("--set", action="append", metavar="KEY=WERT",
                    help="einzelnen Parameter aendern, mehrfach angebbar (Geometrie-Test)")
     s.add_argument("--force", action="store_true",
@@ -5684,6 +5950,9 @@ def build_parser() -> argparse.ArgumentParser:
     g.add_argument("--frisch", action="store_true",
                    help="neutraler Grundpayload aus den Schemavorgaben, ohne Altprojekt "
                         "— der richtige Start fuer eine NEUE Auslegung")
+    s.add_argument("--projekt",
+                   help="bestehendes Zielprojekt (Ordner unter ~/cae_projekte/<id>), "
+                        "in das gerechnet wird — auch zusammen mit --frisch")
     s.add_argument("--ziel", choices=["auto", "guenstig", "leistung", "ausgewogen"],
                    default="auto",
                    help="Auslegungsziel; auto liest es aus --auftrag bzw. dem design_brief")
@@ -5825,6 +6094,51 @@ def build_parser() -> argparse.ArgumentParser:
     _add_globals(s, json_hilfe="Ausgabe als JSON")
     s.set_defaults(fn=cmd_platine)
 
+    s = sub.add_parser("luftspalt",
+                       help="FluidX3D Luftspalt-Stroemung & Oelnebel (Taylor-Couette + PARTICLES)")
+    _basis(s)
+    s.add_argument("--projekt", help="Zielprojekt fuer Charts & Video")
+    s.add_argument("--rpm", type=float, default=16000.0, help="Rotordrehzahl in 1/min (Vorgabe 16000)")
+    s.add_argument("--zellen-spalt", type=int, default=12, help="Zellen quer zum Luftspalt (8..20)")
+    s.add_argument("--nuten", type=int, default=2, help="Statornutteilungen im Ausschnitt (1..4)")
+    s.add_argument("--axial-mm", type=float, default=14.0, help="Axialfenster in mm")
+    s.add_argument("--u-axial", type=float, default=2.0, help="axiale Durchstroemung in m/s")
+    s.add_argument("--partikel", type=int, default=6000, help="Anzahl Oeltroepfchen")
+    s.add_argument("--dauer-ms", type=float, default=1.2, help="simulierte Zeit in ms")
+    s.add_argument("--bilder", type=int, default=16, help="Anzahl Ausgabebilder")
+    s.add_argument("--kosten", action="store_true", help="nur Kennzahlen/Gitter/VRAM berechnen (ohne GPU-Lauf)")
+    _add_ablage(s)
+    _add_globals(s, json_hilfe="Ausgabe als JSON")
+    s.set_defaults(fn=cmd_luftspalt)
+
+    s = sub.add_parser("plan",
+                       help="Vorgangsknotenplan (VKN) & autonomer Fach-Subagenten-Autopilot")
+    _basis(s)
+    s.add_argument("--projekt",
+                   help="Projektkennung ('last' = juengstes Projekt)")
+    s.add_argument("--aktion", default="status",
+                   choices=("status", "naechste", "auftrag", "auto", "stop",
+                            "pruefe", "nachfordern", "uebergeben", "export"),
+                   help="status/naechste = Stand abfragen; auftrag = Fach-Brief fuer Knoten; "
+                        "auto/stop = Hintergrund-Subagenten-Autopilot starten/stoppen; export = Offline-HTML")
+    s.add_argument("--scope", default="standard",
+                   choices=("standard", "schnell", "komplett"),
+                   help="Umfang des VKN-Durchlaufs (Vorgabe: standard ohne 3D-Elmer)")
+    s.add_argument("--modus", default="auto",
+                   choices=("auto", "direkt"),
+                   help="auto = isolierte Fach-Subagenten + Direkt-Tools; direkt = nur deterministische Tools")
+    s.add_argument("--modell", default="", help="LLM-Modell fuer Fach-Subagenten (Vorgabe: DEFAULT_MODEL)")
+    s.add_argument("--ziel", default="", help="optionales Auslegungsziel fuer AUFTRAG.md & Subagenten")
+    s.add_argument("--knoten", default="", help="einzelner VKN-Knoten (z. B. V20-ELMAG, V60-PLATINE)")
+    s.add_argument("--von", default="", help="Quellknoten fuer Kantenaktion")
+    s.add_argument("--nach", default="", help="Zielknoten fuer Kantenaktion")
+    s.add_argument("--notiz", default="", help="Notiz fuer Kantenaktion")
+    s.add_argument("--wait", action="store_true", help="bei Remote-Autopilot auf Abschluss warten")
+    s.add_argument("--lokal", action="store_true", help="Autopilot direkt in diesem Prozess ausfuehren")
+    _add_ablage(s)
+    _add_globals(s, json_hilfe="Ausgabe als JSON")
+    s.set_defaults(fn=cmd_plan)
+
     s = sub.add_parser("wissen",
                        help="Projekt-Wissensgraph (V-Modell) abfragen, pflegen & exportieren")
     _basis(s)
@@ -5921,6 +6235,9 @@ def build_parser() -> argparse.ArgumentParser:
     g.add_argument("--frisch", action="store_true",
                    help="neutraler Grundpayload aus den Schemavorgaben, ohne Altprojekt "
                         "— der richtige Start fuer eine NEUE Auslegung")
+    s.add_argument("--projekt",
+                   help="bestehendes Zielprojekt (Ordner unter ~/cae_projekte/<id>), "
+                        "in das gerechnet wird — auch zusammen mit --frisch")
     s.add_argument("--achsen",
                    help="nur diese Achsen, mit Komma. Vorgabe: alle. Bekannt (radial): "
                         + _PV_ACHSEN + ". Bei fluxPath=axial gilt der AXIALE Satz "
@@ -6057,6 +6374,9 @@ def build_parser() -> argparse.ArgumentParser:
     g.add_argument("--frisch", action="store_true",
                    help="neutraler Grundpayload aus den Schemavorgaben, ohne Altprojekt "
                         "— der richtige Start fuer eine NEUE Auslegung")
+    s.add_argument("--projekt",
+                   help="bestehendes Zielprojekt (Ordner unter ~/cae_projekte/<id>), "
+                        "in das gerechnet wird — auch zusammen mit --frisch")
     s.add_argument("--set", action="append", metavar="KEY=WERT",
                    help="einzelnen Parameter aendern, mehrfach angebbar")
     s.add_argument("--force", action="store_true", help="Schemagrenzen nicht pruefen")
@@ -6133,6 +6453,9 @@ def build_parser() -> argparse.ArgumentParser:
     g.add_argument("--frisch", action="store_true",
                    help="neutraler Grundpayload aus den Schemavorgaben, ohne Altprojekt "
                         "— der richtige Start fuer eine NEUE Auslegung")
+    s.add_argument("--projekt",
+                   help="bestehendes Zielprojekt (Ordner unter ~/cae_projekte/<id>), "
+                        "in das gerechnet wird — auch zusammen mit --frisch")
     s.add_argument("--set", action="append", metavar="KEY=WERT")
     s.add_argument("--force", action="store_true")
     s.add_argument("--verfahren", choices=["sko", "simp"], default="sko",

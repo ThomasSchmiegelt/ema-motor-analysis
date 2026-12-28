@@ -1820,6 +1820,24 @@ python3 cae_cli.py wissen --projekt <pid> --aktion link --von REQ-01 --nach REC-
 python3 cae_cli.py wissen --projekt <pid> --aktion export   # -> <projekt>/wissensgraph.html
 ```
 
+### `plan` — Vorgangsknotenplan (VKN) & autonome Fach-Subagenten
+
+Richtet die Auslegung am phasenorientierten E-Maschinen-VKN aus (`V00-ZIEL` →
+`V10-KONZEPT` → `V20-ELMAG` [Elmag + Blechpaket + Magnettaschen] → `V30-MECH`
+[Rotor-FEM + Welle + CAD] → `V40-THERM` → `V50-EM3D` → `V60-PLATINE` → `V70-QS`)
+inkl. expliziter Konvergenzschleifen (`LOOP-01`..`LOOP-03`). Im Modus `auto`
+arbeitet der Hintergrund-Autopilot alle `startbereit`-Knoten vollautomatisch mit
+isolierten Fach-Subagenten und deterministischen Abnahme-Gates ab (Tab **📋 Ablaufplan**
+oder `/project/<pid>/vkn`).
+
+```bash
+python3 cae_cli.py plan --projekt <pid> --aktion status
+python3 cae_cli.py plan --projekt <pid> --aktion auto --scope standard --modus auto
+python3 cae_cli.py plan --projekt <pid> --aktion auto --modus direkt --lokal
+python3 cae_cli.py plan --projekt <pid> --aktion auftrag --knoten V20-ELMAG
+python3 cae_cli.py plan --projekt <pid> --aktion stop
+```
+
 ## Alles Übrige
 
 Die 175 Routen sind über `raw` erreichbar; `routes --grep` findet sie.

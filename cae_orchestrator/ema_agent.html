@@ -189,6 +189,8 @@
           title="Live-Platinendesigner für das gebundene Projekt öffnen">🔌 Platine</button>
   <button id="b_wissen_kopf" onclick="wzAuf('wissen')" style="display:none"
           title="Projekt-Wissensgraph öffnen">🕸 Wissensgraph</button>
+  <button id="b_vkn_kopf" onclick="wzAuf('vkn')" style="display:none"
+          title="Vorgangsknotenplan (VKN) &amp; autonomen Subagenten-Autopilot öffnen">📋 VKN-Autopilot</button>
   <span class="wachs"></span>
   <span class="pille rek" id="p_rek" style="display:none"></span>
   <label class="pille" id="l_luecken" style="display:none;cursor:pointer"
@@ -779,9 +781,10 @@ const _AUTO_LIVE_GEZEIGT = new Set();
 
 function projektKnopfStand(pid){
   AKTIV_PROJEKT = (pid && pid !== 'ohne Projektbindung') ? pid : '';
-  const bP = $('b_platine_kopf'), bW = $('b_wissen_kopf');
+  const bP = $('b_platine_kopf'), bW = $('b_wissen_kopf'), bV = $('b_vkn_kopf');
   if(bP) bP.style.display = AKTIV_PROJEKT ? '' : 'none';
   if(bW) bW.style.display = AKTIV_PROJEKT ? '' : 'none';
+  if(bV) bV.style.display = AKTIV_PROJEKT ? '' : 'none';
 }
 
 async function wzAuf(art, customUrl){
@@ -801,6 +804,9 @@ async function wzAuf(art, customUrl){
         url = LETZTE_PLATINE_URL || 'http://127.0.0.1:8765/designer';
       }
     }
+  } else if(art === 'vkn'){
+    tit.textContent = '📋 Vorgangsknotenplan & Subagenten-Autopilot' + (AKTIV_PROJEKT ? ' — ' + AKTIV_PROJEKT : '');
+    url = url || (AKTIV_PROJEKT ? '/project/' + encodeURIComponent(AKTIV_PROJEKT) + '/vkn' : '');
   } else {
     tit.textContent = '🕸 Wissensgraph' + (AKTIV_PROJEKT ? ' — ' + AKTIV_PROJEKT : '');
     url = url || (AKTIV_PROJEKT ? '/project/' + encodeURIComponent(AKTIV_PROJEKT) + '/wissensgraph' : '');
@@ -820,7 +826,8 @@ function _kachelLiveAnhaengen(k, e){
   const txt = String(e.text || '');
   const mPlatine = txt.match(/https?:\/\/127\.0\.0\.1:\d+\/designer(?:\?project=[A-Za-z0-9_.-]+)?/);
   const mWissen  = txt.match(/\/project\/[A-Za-z0-9_.-]+\/wissensgraph/);
-  if(!mPlatine && !mWissen) return;
+  const mVkn     = txt.match(/\/project\/[A-Za-z0-9_.-]+\/vkn\b/);
+  if(!mPlatine && !mWissen && !mVkn) return;
 
   const bar = document.createElement('div');
   bar.className = 'kachel-aktionen';
@@ -880,6 +887,16 @@ function _kachelLiveAnhaengen(k, e){
     aWExt.href = url; aWExt.target = '_blank'; aWExt.rel = 'noopener';
     aWExt.textContent = '🕸 Wissensgraph ↗';
     bar.append(bWLive, bWFull, aWExt);
+  }
+  if(mVkn){
+    const url = mVkn[0];
+    const bVLive = document.createElement('button');
+    bVLive.textContent = '📋 VKN hier einblenden';
+    bVLive.onclick = () => toggleLive(url, bVLive, '📋 VKN hier einblenden', '✕ VKN ausblenden');
+    const bVFull = document.createElement('button');
+    bVFull.textContent = '⛶ VKN Vollbild';
+    bVFull.onclick = () => wzAuf('vkn', url);
+    bar.append(bVLive, bVFull);
   }
   k.appendChild(bar);
   k.appendChild(liveBox);

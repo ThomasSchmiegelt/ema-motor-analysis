@@ -119,14 +119,15 @@
        „das Studio wird nur im oberen Drittel eingeblendet". Wer hier einen
        vierten Kopf anhaengt: in JEDE der drei Regeln. */
     #panel-agent,#panel-agent-hermes,#panel-agent-studio,
-    #panel-axial,#panel-sketch,#panel-platine,#panel-wissen{height:100%;flex-direction:column}
+    #panel-axial,#panel-sketch,#panel-platine,#panel-wissen,#panel-vkn{height:100%;flex-direction:column}
     #panel-agent.active,#panel-agent-hermes.active,
     #panel-agent-studio.active,#panel-axial.active,
-    #panel-sketch.active,#panel-platine.active,#panel-wissen.active{display:flex}
+    #panel-sketch.active,#panel-platine.active,#panel-wissen.active,#panel-vkn.active{display:flex}
     #panel-axial .agent-leiste,
     #panel-sketch .agent-leiste,
     #panel-platine .agent-leiste,
     #panel-wissen .agent-leiste,
+    #panel-vkn .agent-leiste,
     #panel-agent .agent-leiste,
     #panel-agent-hermes .agent-leiste,
     #panel-agent-studio .agent-leiste{display:flex;align-items:center;gap:10px;flex:0 0 auto;flex-wrap:wrap;
@@ -136,6 +137,7 @@
     #panel-sketch iframe,
     #panel-platine iframe,
     #panel-wissen iframe,
+    #panel-vkn iframe,
     #panel-agent iframe,
     #panel-agent-hermes iframe,
     #panel-agent-studio iframe{flex:1;width:100%;border:0;display:block;min-height:0}
@@ -282,6 +284,7 @@
     <button class="tab-btn"        id="tbtn-sketch"  onclick="switchTab('sketch')">✏️ 3D-Sketch</button>
     <button class="tab-btn"        id="tbtn-platine" onclick="switchTab('platine')">🔌 Platine</button>
     <button class="tab-btn"        id="tbtn-wissen"  onclick="switchTab('wissen')">🕸 Wissen</button>
+    <button class="tab-btn"        id="tbtn-vkn"     onclick="switchTab('vkn')">📋 Ablaufplan</button>
     <button class="tab-btn"        id="tbtn-agent"   onclick="switchTab('agent')">🤖 PI</button>
     <button class="tab-btn"        id="tbtn-agenth"  onclick="switchTab('agenth')">🪽 Hermes</button>
     <button class="tab-btn"        id="tbtn-studio"  onclick="switchTab('studio')">📱 Studio</button>
@@ -3123,6 +3126,44 @@
   <div id="fx3d_results" style="display:none"></div>
 
   <div class="e3-card">
+    <div class="section-title">🌬 Luftspalt-Strömung &amp; Ölnebel (Taylor-Couette · FluidX3D GPU)</div>
+    <p style="font-size:.8rem;color:#9aa;line-height:1.5;margin:0 0 8px">
+      Periodischer Luftspalt-Ausschnitt mit <b>stehendem Stator inkl. Nutschlitzen</b>,
+      <b>drehendem Rotor</b> (<code>MOVING_BOUNDARIES</code>), <b>LES-Turbulenz</b>
+      (<code>SUBGRID</code>) und <b>Lagrange-Öltröpfchen</b> (<code>PARTICLES</code> +
+      Zentrifugal-Abscheidung). Zeigt Taylor-Wirbel, Geschwindigkeitsprofil und
+      Tröpfchen-Anreicherung an Statorwand &amp; Nutschlitzen (kein Wand-Ölfilm).
+    </p>
+    <div class="input-group"><label>Rotordrehzahl</label>
+      <input type="number" id="fx3d_ls_rpm" value="16000" min="500" max="40000" step="500" oninput="_fx3dLsKosten()"/><span>1/min</span></div>
+    <div class="input-group"><label>Zellen quer zum Spalt</label>
+      <input type="number" id="fx3d_ls_zspalt" value="12" min="8" max="20" step="2" oninput="_fx3dLsKosten()"/><span>Zellen</span></div>
+    <div class="input-group"><label>Stator-Nutteilungen (Umfang)</label>
+      <input type="number" id="fx3d_ls_nuten" value="2" min="1" max="4" step="1" oninput="_fx3dLsKosten()"/><span>Nuten</span></div>
+    <div class="input-group"><label>Axialfenster</label>
+      <input type="number" id="fx3d_ls_axial" value="14" min="4" max="50" step="2" oninput="_fx3dLsKosten()"/><span>mm</span></div>
+    <div class="input-group"><label>Axiale Durchströmung</label>
+      <input type="number" id="fx3d_ls_uax" value="2" min="0" max="25" step="0.5" oninput="_fx3dLsKosten()"/><span>m/s</span></div>
+    <div class="input-group"><label>Öltröpfchen (Partikel)</label>
+      <input type="number" id="fx3d_ls_part" value="6000" min="500" max="30000" step="1000" oninput="_fx3dLsKosten()"/><span>Stk</span></div>
+    <div class="input-group"><label>Simulierte Zeit</label>
+      <input type="number" id="fx3d_ls_dauer" value="1.2" min="0.2" max="10" step="0.2" oninput="_fx3dLsKosten()"/><span>ms</span></div>
+    <div id="fx3d_ls_kosten" style="margin-top:8px;font-size:.78rem;color:#bcd;background:#0d1014;border-radius:4px;padding:8px 10px;line-height:1.5">—</div>
+    <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:9px">
+      <button id="fx3d_ls_btn" onclick="startFluidx3dLuftspalt()" style="background:#1e6a8a;width:auto;padding:9px 15px;font-size:.84rem">🌬 Luftspalt + Ölnebel rechnen</button>
+      <button id="fx3d_ls_abort_btn" onclick="abortFluidx3dLuftspalt()" style="display:none;background:#833;width:auto;padding:9px 14px">⛔ Abbrechen</button>
+      <span id="fx3d_ls_msg" style="font-size:.8rem;color:#9aa"></span>
+    </div>
+    <div id="fx3d_ls_progress_wrap" style="display:none;margin-top:9px">
+      <div style="background:#21262d;border-radius:4px;height:8px;overflow:hidden">
+        <div id="fx3d_ls_bar" style="background:#1e6a8a;height:100%;width:0%;transition:width .3s"></div>
+      </div>
+      <pre id="fx3d_ls_log" style="margin-top:6px;max-height:180px;overflow:auto;background:#0d1014;border-radius:4px;padding:8px;font-size:.72rem;color:#9cc;white-space:pre-wrap"></pre>
+    </div>
+    <div id="fx3d_ls_results" style="display:none;margin-top:10px"></div>
+  </div>
+
+  <div class="e3-card">
     <div class="section-title">🎞 Gespeicherte LBM-Läufe</div>
     <p style="font-size:.78rem;color:#9aa;margin:0 0 7px">Jeder fertige Lauf wird automatisch als eigene Variante abgelegt — ein neuer überschreibt die vorherigen nicht.</p>
     <div id="fx3d_saved_cards" style="display:flex;flex-wrap:wrap;gap:10px">—</div>
@@ -4507,6 +4548,21 @@
        style="color:#7db9e8;text-decoration:none">↗ neues Fenster</a>
   </div>
   <iframe id="wissen-rahmen" title="Projekt-Wissensgraph"></iframe>
+</div>
+
+<!-- ════════ TAB: Vorgangsknotenplan (DIN 69900 / REFA + Autonome Subagenten) ═════ -->
+<div class="tab-panel" id="panel-vkn">
+  <div class="agent-leiste">
+    <span><b>📋 Vorgangsknotenplan (VKN)</b> · Autonome Fach-Subagenten (Elmag · Mechanik · Thermik · Platine · QS)</span>
+    <span id="vkn_pid_badge" style="font-size:.73rem;color:#cde;background:#18202a;border:1px solid #334;padding:2px 8px;border-radius:4px">kein Projekt aktiv</span>
+    <button onclick="vknReload()" style="width:auto;padding:4px 9px;font-size:.73rem;background:#2c5d8a">⟳ Neu laden</button>
+    <button onclick="vknExport()" style="width:auto;padding:4px 10px;font-size:.73rem;background:#2e6b4a" title="Speichert den VKN als eigenständige Offline-Datei vkn_plan.html">💾 Offline-HTML</button>
+    <span id="vkn_msg" style="font-size:.73rem;color:#9cd"></span>
+    <span style="flex:1"></span>
+    <a id="vkn_open_ext" href="#" target="_blank" rel="noopener"
+       style="color:#7db9e8;text-decoration:none">↗ neues Fenster</a>
+  </div>
+  <iframe id="vkn-rahmen" title="Vorgangsknotenplan &amp; Autopilot"></iframe>
 </div>
 
 </div><!-- /panel-area -->

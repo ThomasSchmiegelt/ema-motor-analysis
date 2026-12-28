@@ -153,7 +153,8 @@ def defines_stand(text):
 _NICHT_KOPIEREN = shutil.ignore_patterns(".git", "bin", "export", "temp", "*.o")
 
 
-def vorbereiten(progress_cb=None, neu=False):
+def vorbereiten(progress_cb=None, neu=False,
+                defines_an=DEFINES_AN, defines_aus=DEFINES_AUS, heim=None):
     """Legt die Arbeitskopie an (falls nötig) und setzt ``defines.hpp``.
     Returns (heim, log). Der Quellbaum wird **nur gelesen**."""
     def _log(m):
@@ -161,25 +162,26 @@ def vorbereiten(progress_cb=None, neu=False):
             progress_cb(m, None)
     if not QUELLE:
         raise RuntimeError(INSTALL_HINT)
+    ziel = os.path.expanduser(heim) if heim else HEIM
     if neu:
-        shutil.rmtree(HEIM, ignore_errors=True)
-    frisch = not os.path.exists(os.path.join(HEIM, "src", "lbm.cpp"))
+        shutil.rmtree(ziel, ignore_errors=True)
+    frisch = not os.path.exists(os.path.join(ziel, "src", "lbm.cpp"))
     if frisch:
-        _log("📦 Arbeitskopie von FluidX3D anlegen (%s → %s) …" % (QUELLE, HEIM))
-        os.makedirs(os.path.dirname(HEIM.rstrip("/")) or "/", exist_ok=True)
-        shutil.copytree(QUELLE, HEIM, ignore=_NICHT_KOPIEREN, dirs_exist_ok=True)
-        with open(os.path.join(HEIM, "HERKUNFT.txt"), "w", encoding="utf-8") as f:
+        _log("📦 Arbeitskopie von FluidX3D anlegen (%s → %s) …" % (QUELLE, ziel))
+        os.makedirs(os.path.dirname(ziel.rstrip("/")) or "/", exist_ok=True)
+        shutil.copytree(QUELLE, ziel, ignore=_NICHT_KOPIEREN, dirs_exist_ok=True)
+        with open(os.path.join(ziel, "HERKUNFT.txt"), "w", encoding="utf-8") as f:
             f.write(HERKUNFT_TEXT % QUELLE)
-    os.makedirs(os.path.join(HEIM, "bin"), exist_ok=True)
-    dh = os.path.join(HEIM, "src", "defines.hpp")
+    os.makedirs(os.path.join(ziel, "bin"), exist_ok=True)
+    dh = os.path.join(ziel, "src", "defines.hpp")
     with open(dh, encoding="utf-8", errors="replace") as f:
         alt = f.read()
-    neu_txt = defines_setzen(alt)
+    neu_txt = defines_setzen(alt, an=defines_an, aus=defines_aus)
     if neu_txt != alt:
         with open(dh, "w", encoding="utf-8") as f:
             f.write(neu_txt)
-        _log("⚙ defines.hpp gesetzt: " + ", ".join(DEFINES_AN))
-    return HEIM, ("angelegt" if frisch else "vorhanden")
+        _log("⚙ defines.hpp gesetzt: " + ", ".join(defines_an))
+    return ziel, ("angelegt" if frisch else "vorhanden")
 
 
 # ── Übersetzen ───────────────────────────────────────────────────────────────
@@ -203,9 +205,17 @@ def uebersetzen(heim, setup_code, progress_cb=None, timeout=900):
         if progress_cb:
             progress_cb(m, None)
     sp = os.path.join(heim, "src", "setup.cpp")
+    dh = os.path.join(heim, "src", "defines.hpp")
     binp = os.path.join(heim, "bin", "FluidX3D")
     marke = os.path.join(heim, "bin", "setup.sha1")
-    sha = hashlib.sha1(setup_code.encode("utf-8")).hexdigest()
+    dh_txt = ""
+    if os.path.exists(dh):
+        try:
+            with open(dh, encoding="utf-8", errors="replace") as f:
+                dh_txt = f.read()
+        except OSError:
+            pass
+    sha = hashlib.sha1((setup_code + "\n---\n" + dh_txt).encode("utf-8")).hexdigest()
     alt_sha = ""
     if os.path.exists(marke):
         try:

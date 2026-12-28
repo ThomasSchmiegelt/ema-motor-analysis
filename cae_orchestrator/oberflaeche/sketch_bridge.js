@@ -265,3 +265,56 @@ async function wissenExport() {
     _wissenMsg('❌ ' + e.message, true);
   }
 }
+
+// ── Vorgangsknotenplan & Autonome Fach-Subagenten (Tab 📋 Ablaufplan) ────────
+function _vknMsg(text, isErr = false) {
+  const el = document.getElementById('vkn_msg');
+  if (!el) return;
+  el.textContent = text;
+  el.style.color = isErr ? '#e57' : '#9cd';
+}
+
+function vknActivate(force = false) {
+  const pid = (window._activeProject && window._activeProject.id) || '';
+  const badge = document.getElementById('vkn_pid_badge');
+  const ext = document.getElementById('vkn_open_ext');
+  const fr = document.getElementById('vkn-rahmen');
+  if (!pid) {
+    if (badge) badge.textContent = '⚠ kein aktives Projekt (Tab ① wählen)';
+    if (fr) { fr.src = 'about:blank'; fr.dataset.pid = ''; }
+    if (ext) ext.href = '#';
+    return;
+  }
+  const url = '/project/' + encodeURIComponent(pid) + '/vkn';
+  if (badge) badge.textContent = `Projekt: ${pid}`;
+  if (ext) ext.href = url;
+  if (fr && (force || fr.dataset.pid !== pid || !fr.src || fr.src === 'about:blank')) {
+    fr.dataset.pid = pid;
+    fr.src = url + (force ? '?_t=' + Date.now() : '');
+  }
+}
+
+function vknReload() {
+  vknActivate(true);
+  _vknMsg('✓ Ablaufplan synchronisiert');
+}
+
+async function vknExport() {
+  const pid = (window._activeProject && window._activeProject.id) || '';
+  if (!pid) {
+    _vknMsg('⚠ Kein aktives Projekt gewählt.', true);
+    return;
+  }
+  _vknMsg('⏳ Exportiere Offline-VKN…');
+  try {
+    const r = await fetch('/project/' + encodeURIComponent(pid) + '/vkn/export', { method: 'POST' });
+    const d = await r.json();
+    if (!r.ok || !d.ok) {
+      _vknMsg('❌ ' + (d.error || 'Export fehlgeschlagen'), true);
+      return;
+    }
+    _vknMsg(`✓ Gespeichert: ${d.path} (${(d.bytes / 1024).toFixed(1)} kB)`);
+  } catch (e) {
+    _vknMsg('❌ ' + e.message, true);
+  }
+}
