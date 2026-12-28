@@ -4225,6 +4225,61 @@ def cmd_luftspalt(args) -> int:
     return EXIT_OK
 
 
+def cmd_wickelkopf(args) -> int:
+    """Hybrid-Wickelkopf-Spritzoelkuehlung: FluidX3D GPU Dauerstrahl + VTK-Isoflaeche + Blender 4 Cycles 3D-Video."""
+    import ema_fluidx3d_wickelkopf_3d as WK3D
+
+    payload = _load_payload(args)
+    geom = payload.get("geom") or {}
+    cfg = {
+        "n_duesen": args.duesen,
+        "pressure_bar": args.druck,
+        "nozzle_d_mm": args.duese_mm,
+        "dauer_ms": args.dauer_ms,
+        "bilder": args.bilder,
+        "fps": args.fps,
+        "samples_video": args.samples,
+    }
+    params = WK3D.wickelkopf_3d_parameter(geom, cfg)
+    if args.kosten:
+        if args.json:
+            emit(params, args)
+        else:
+            print(f"WICKELKOPF-3D HYBRID (Vorschau)  {params['n_duesen']} Duesen Ø{params['nozzle_d_mm']} mm @ {params['pressure_bar']} bar ({params['jet_speed_mps']} m/s)")
+            print(f"Gitter={params['nx']}x{params['ny']}x{params['nz']} ({params['zellen']/1e6:.2f} Mio. Zellen, {params['vram_mb']} MB VRAM, {params['zellen_je_bohrung']} Zellen/Duese)")
+            print(f"Re={params['re_jet']:.0f} · We={params['we_jet']:.0f} · {params['schritte_gesamt']} Schritte ({params['dauer_ms']} ms) -> {params['bilder']} 3D-Frames @ {params['fps']} fps")
+        return EXIT_OK
+
+    pid_arg = getattr(args, "projekt", "") or getattr(args, "from_project", "") or getattr(args, "_pid", "") or ""
+    pdir = _projekt_pfad(pid_arg)
+    if not pdir:
+        return _die("Fuer den Wickelkopf-3D-Lauf braucht es ein Zielprojekt: --projekt <id> (oder --from-project).", EXIT_USAGE)
+    pid = os.path.basename(pdir)
+    try:
+        res = WK3D.run_fluidx3d_wickelkopf_3d(
+            {"geom": geom, "wickelkopf_3d": cfg}, pdir,
+            progress_cb=(lambda m, p=None: None) if args.json else (lambda m, p=None: print(f"  {m}")),
+        )
+    except Exception as e:
+        return _die(f"Wickelkopf-3D-Lauf fehlgeschlagen: {e}", EXIT_REMOTE)
+    bil = res.get("bilanz") or {}
+    lz = res.get("laufzeiten_s") or {}
+    text = (
+        f"FLUIDX3D + BLENDER 4 CYCLES WICKELKOPF-3D  {pid}\n"
+        f"{params['n_duesen']} Duesen Ø{params['nozzle_d_mm']} mm @ {params['pressure_bar']} bar ({params['jet_speed_mps']} m/s) · "
+        f"Re={params['re_jet']:.0f} · We={params['we_jet']:.0f}\n"
+        f"Oel max={bil.get('oel_max_mm3')} mm3 · Benetzte Kupferzellen max={bil.get('am_kupfer_max')} · "
+        f"Laufzeit: GPU {lz.get('gpu_lbm')}s + VTK {lz.get('vtk_mesh')}s + Blender {lz.get('blender_3d')}s\n"
+        f"Charts: {', '.join(res.get('charts') or [])}"
+    )
+    _ablegen(args, "wickelkopf", text, daten=res, ok=True, pid=pid)
+    if args.json:
+        emit(res, args)
+    else:
+        print(text)
+    return EXIT_OK
+
+
 def cmd_plan(args) -> int:
     """Vorgangsknotenplan (VKN nach DIN 69900 / REFA) & autonomer Fach-Subagenten-Autopilot.
 
@@ -6122,6 +6177,22 @@ def build_parser() -> argparse.ArgumentParser:
     _add_ablage(s)
     _add_globals(s, json_hilfe="Ausgabe als JSON")
     s.set_defaults(fn=cmd_luftspalt)
+
+    s = sub.add_parser("wickelkopf",
+                       help="Hybrid Wickelkopf-Spritzoel 3D (FluidX3D GPU Dauerstrahl + Blender 4 Cycles)")
+    _basis(s)
+    s.add_argument("--projekt", help="Zielprojekt fuer 3D-Video & Hero-Bild")
+    s.add_argument("--duesen", type=int, default=3, help="Anzahl Spritzring-Duesen (1..5, Vorgabe 3)")
+    s.add_argument("--druck", type=float, default=2.5, help="Oeldruck in bar (0.3..6.0, Vorgabe 2.5)")
+    s.add_argument("--duese-mm", type=float, default=1.8, help="Duesenbohrung in mm (0.8..3.0, Vorgabe 1.8)")
+    s.add_argument("--dauer-ms", type=float, default=10.0, help="simulierte Realzeit in ms")
+    s.add_argument("--bilder", type=int, default=60, help="Anzahl 3D-Video-Frames (6..120, Vorgabe 60)")
+    s.add_argument("--fps", type=int, default=24, help="Video-Bildrate (8..30 fps)")
+    s.add_argument("--samples", type=int, default=48, help="Blender-Cycles-Samples pro Video-Frame")
+    s.add_argument("--kosten", action="store_true", help="nur Gitter/VRAM/Kennzahlen berechnen")
+    _add_ablage(s)
+    _add_globals(s, json_hilfe="Ausgabe als JSON")
+    s.set_defaults(fn=cmd_wickelkopf)
 
     s = sub.add_parser("plan",
                        help="Vorgangsknotenplan (VKN) & autonomer Fach-Subagenten-Autopilot")

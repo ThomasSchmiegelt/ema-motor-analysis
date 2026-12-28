@@ -354,6 +354,42 @@ def test_klemmen_und_strahl():
     print("✓ Strahl 21,25 m/s bei 3 bar (Formel und Stoffwerte wie im 💧-Pfad)")
 
 
+def test_wickelkopf_3d_hybrid():
+    """Offline-Test fuer Option B (ema_fluidx3d_wickelkopf_3d): Gitter, Setup-C++,
+    VTK-Isoflaechen-Extraktion aus synthetischem phi.bin und CLI-Subparser."""
+    import struct
+    import ema_fluidx3d_wickelkopf_3d as WK3D
+    import cae_cli
+
+    geom = {"statorOD": 240, "statorID": 190, "slots": 36, "axialLen": 150}
+    p = WK3D.wickelkopf_3d_parameter(geom, {"n_duesen": 3, "pressure_bar": 2.5, "nozzle_d_mm": 1.8})
+    assert p["zellen_je_bohrung"] >= 4.0 and p["vram_mb"] < 2500.0, p
+    assert "SUBGRID" in WK3D.DEFINES_WK3D_AN and "SURFACE" in WK3D.DEFINES_WK3D_AN
+
+    fen = {"box_min_mm": [50.0, -40.0, 55.0], "r_duese_mm": 124.0, "z_krone_mm": 85.0}
+    code = WK3D.setup_code_wickelkopf_3d(p, fen, "../stl/test.stl", "/tmp/wk3d_out")
+    assert "TYPE_E | TYPE_F" in code and "NozzleSpec" in code and "fmaxf(0.004f" in code and "FX3D_DONE" in code
+
+    with tempfile.TemporaryDirectory() as d:
+        phi_p = os.path.join(d, "phi_0000.bin")
+        stl_p = os.path.join(d, "oil_0000.stl")
+        sx, sy, sz = 16, 16, 16
+        vol = np.zeros((sz, sy, sx), dtype=np.uint8)
+        vol[4:12, 4:12, 4:12] = 255
+        with open(phi_p, "wb") as f:
+            f.write(struct.pack("<6I", 2, 2, 2, sx, sy, sz))
+            f.write(vol.tobytes())
+        WK3D._phi_bin_to_oil_stl_worker({
+            "phi_path": phi_p, "stl_out": stl_p,
+            "box_min_mm": [50.0, -40.0, 55.0], "cell_mm": 0.3,
+        })
+        assert os.path.isfile(stl_p) and os.path.getsize(stl_p) > 2000
+
+    a = cae_cli.build_parser().parse_args(["wickelkopf", "--frisch", "--duesen", "3", "--kosten"])
+    assert a.fn is cae_cli.cmd_wickelkopf and a.duesen == 3
+    print("✓ Wickelkopf-3D Hybrid (Option B): Gitter, Dauerstrahl-C++, VTK-STL & CLI OK")
+
+
 def main():
     test_defines_setzen()
     test_marker_aus_fortschrittszeile()
@@ -369,6 +405,7 @@ def main():
     test_charts_und_bilder()
     test_persist_und_varianten()
     test_klemmen_und_strahl()
+    test_wickelkopf_3d_hybrid()
     print("\nALLE FLUIDX3D-TESTS BESTANDEN ✅  (GPU-Lauf separat)")
 
 

@@ -178,6 +178,23 @@ eingewirbelt und ziehen helikale Bahnen über alle 150 mm. Ehrliche Abgrenzung:
 Lagrange-Punktpartikel bilden Ölnebel-Transport und Nut-Anreicherung ab, **keinen**
 geschlossenen Wand-Ölfilm und keinen Tropfenzerfall.*
 
+<p align="center">
+  <img src="docs/bilder/fx3d_wickelkopf_3d.gif" width="49%" alt="Animierte Hybrid-Wickelkopf-Spritzölkühlung (FluidX3D GPU-Dauerstrahl + Blender 4 Cycles 3D, 3 Düsen, 19,4 m/s)">
+  <img src="docs/bilder/fx3d_wickelkopf_3d.png" width="49%" alt="1920x1080 Blender-4-Cycles-3D-Rendering: FluidX3D-Bernsteinöl prallt auf reale FreeCAD-Kupfer-Hairpin-Wickelköpfe">
+</p>
+
+***Hybrid-Wickelkopf-Spritzölkühlung (FluidX3D GPU-Physik + Blender 4 Cycles 3D)**
+(`cae_cli.py wickelkopf` / Tab 🌀 FluidX3D → *3D-Hybrid*, Video
+[fx3d_wickelkopf_3d_video.mp4](docs/bilder/fx3d_wickelkopf_3d_video.mp4)): **FluidX3D**
+rechnet den kontinuierlichen 3-Düsen-Dauerstrahl (`SURFACE + SUBGRID + FP16S`,
+`Ø 1,8 mm` @ 2,5 bar / `19,4 m/s`, `6,4` Zellen/Düse, `248×336×192` = **16,0 Mio. Zellen,
+977 MB VRAM**, **7.645 MLUPS**) in **20,3 s** auf der RTX 3090 (30–100× schneller als
+CPU-Mantaflow), **VTK** extrahiert 61 volumenbewahrend geglättete 3D-Öl-Isoflächen in
+**1,4 s**, und **Blender 4 Cycles CUDA** rendert das transmissive Bernstein-Öl
+(`IOR 1,47`) auf dem glatten FreeCAD-Kupfer-Hairpin-Wickelkopf, M270-Blechpaket und
+Alu-Spritzring in **62,9 s** (`1.358 mm³` Ölvolumen, `10.489` benetzte Kupferzellen;
+isothermer Benetzungs-Proxy — der lokale HTC kommt weiter aus OpenFOAM).*
+
 ## Teilprojekte
 
 | Ordner | Was | Stack | Start |

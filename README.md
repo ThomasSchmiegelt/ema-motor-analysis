@@ -169,6 +169,23 @@ longitudinal stator slots, and helical droplet comet trajectories visible over a
 Scope note: Lagrange point particles capture oil-mist transport and slot trapping,
 **not** a closed wall oil film or droplet breakup.*
 
+<p align="center">
+  <img src="docs/bilder/fx3d_wickelkopf_3d.gif" width="49%" alt="Animated Hybrid FluidX3D GPU LBM + Blender 4 Cycles 3D end-winding oil-spray cooling (3 continuous jets, 19.4 m/s)">
+  <img src="docs/bilder/fx3d_wickelkopf_3d.png" width="49%" alt="1920x1080 Blender 4 Cycles 3D studio render of FluidX3D free-surface amber oil splashing across copper Hairpin end-windings">
+</p>
+
+***Hybrid End-Winding Oil-Spray Cooling (FluidX3D GPU Physics + Blender 4 Cycles 3D)**
+(`cae_cli.py wickelkopf` / tab 🌀 FluidX3D → *3D-Hybrid*, Full-HD video
+[fx3d_wickelkopf_3d_video.mp4](docs/bilder/fx3d_wickelkopf_3d_video.mp4)): **FluidX3D**
+computes the actual continuous 3-nozzle free-surface jet (`SURFACE + SUBGRID + FP16S`,
+`Ø 1.8 mm` @ 2.5 bar / `19.4 m/s`, `6.4` cells/nozzle, `248×336×192` = **16.0 M cells,
+977 MB VRAM**, **7,645 MLUPS**) in **20.3 s** on the RTX 3090 (30–100× faster than CPU
+Mantaflow), **VTK** extracts 61 Taubin-smoothed 3D liquid isosurfaces in **1.4 s**, and
+**Blender 4 Cycles CUDA** renders the refractive amber oil (`IOR 1.47`) splashing across
+the smooth FreeCAD copper Hairpin crowns, M270 stator stack and machined aluminum spray
+ring in **62.9 s** (`1,358 mm³` continuous oil volume, `10,489` wetted copper cells;
+isothermal wetting proxy — thermal HTC comes from OpenFOAM).*
+
 ## Subprojects
 
 | Folder | What | Stack | Start |

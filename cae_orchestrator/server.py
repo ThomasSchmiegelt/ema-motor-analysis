@@ -759,15 +759,32 @@ def _fx3d_setup(data):
 
 def _fx3d_body(data, proj_dir, proj_id):
     """Synchroner Lauf-Koerper von /fluidx3d — auch von der Job-Warteschlange
-    direkt aufgerufen."""
+    direkt aufgerufen (unterstuetzt 2D-Fenster sowie 3D-Hybrid Dauerstrahl + Blender Cycles)."""
     import ema_fluidx3d, traceback
     def cb(msg, pct=None):
         _fx3d_state["log"].append(msg)
         if pct is not None:
             _fx3d_state["progress"] = int(pct)
     try:
-        res = ema_fluidx3d.run_fluidx3d(data, proj_dir, progress_cb=cb,
-                                        cancel_cb=lambda: _fx3d_abort["v"])
+        fx_cfg = data.get("fx3d") or {}
+        if fx_cfg.get("modus") == "3d_hybrid":
+            import ema_fluidx3d_wickelkopf_3d as WK3D
+            res = WK3D.run_fluidx3d_wickelkopf_3d(data, proj_dir, progress_cb=cb,
+                                                  cancel_cb=lambda: _fx3d_abort["v"])
+            # Kompatible Schluessel fuer das bestehende FluidX3D-Tab-Ergebnispanel ergaenzen
+            p = res.get("params") or {}
+            res.setdefault("video", bool(res.get("has_video")))
+            res.setdefault("config", p)
+            res.setdefault("aufloesung", {
+                "n": p.get("nx"), "zellen": p.get("zellen"),
+                "zellen_je_bohrung": p.get("zellen_je_bohrung"),
+            })
+            res.setdefault("vollmaschine", ema_fluidx3d.vollmaschine_kosten(
+                (data.get("geom") or {}).get("statorOD", 240.0), p.get("nozzle_d_mm", 1.4)))
+            res.setdefault("note", res.get("hinweis", ""))
+        else:
+            res = ema_fluidx3d.run_fluidx3d(data, proj_dir, progress_cb=cb,
+                                            cancel_cb=lambda: _fx3d_abort["v"])
         res["project_id"] = proj_id
         _fx3d_state["result"] = res
         _fx3d_state["status"] = "done"

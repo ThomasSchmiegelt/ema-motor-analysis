@@ -586,13 +586,15 @@ function _cfdOilOpacity() {
 async function _fx3dBuildPayload() {
   const g = id => document.getElementById(id);
   const payload = await _oilBuildPayload();
+  const isHybrid = !!(g('fx3d_hybrid_3d') && g('fx3d_hybrid_3d').checked);
   payload.fx3d = {
     fenster_mm: +g('fx3d_fenster').value || 48,
     n:          +g('fx3d_n').value || 208,
     dauer_ms:   +g('fx3d_dauer').value || 10,
     stoss_ms:   +g('fx3d_stoss').value || 0.7,
-    bilder:     +g('fx3d_bilder').value || 24,
-    fps:        +g('fx3d_fps').value || 12,
+    bilder:     +g('fx3d_bilder').value || (isHybrid ? 60 : 24),
+    fps:        +g('fx3d_fps').value || (isHybrid ? 24 : 12),
+    modus:      isHybrid ? '3d_hybrid' : '2d_fenster',
   };
   return payload;
 }
