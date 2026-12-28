@@ -136,12 +136,13 @@ Projekt-Wissensgraph**, `/project/<pid>/wissensgraph`). Rechts: das im Schritt
 `V20-ELMAG` automatisch erzeugte 2D-Magnetfeldlinienbild (`feldbild`).*
 
 <p align="center">
-  <img src="docs/bilder/platine_anordnung.png" width="49%" alt="3-Platinen-Rohranordnung (HV-800V) um den 240-mm-Stator">
-  <img src="docs/bilder/platine_schaltplan.png" width="49%" alt="H/V-optimierter 3-Phasen-B6-Inverter-Schaltplan: 34 Bauteile, 242 Leitungen, 34 Knoten">
+  <img src="docs/bilder/platine_anordnung.png" width="44%" alt="3-Platinen-Rohranordnung (HV-800V) um den 240-mm-Stator">
+  <img src="docs/bilder/platine_schaltplan.png" width="54%" alt="Normgerechter DIN-A3-Schaltplan nach IEC 60617 / ISO 7200 für den 3-Phasen-B6-HV-800V-SiC-Traktionsinverter mit 5,7-kVrms-Trennbarriere">
 </p>
 
 <p align="center">
-  <img src="docs/bilder/platine_pcb.png" width="60%" alt="HV/LV-PCB-Placement mit IEC 60664-1 Isolationsbereichen">
+  <img src="docs/bilder/platine_pcb.png" width="49%" alt="DRC-geprüftes 4-Lagen-105-µm-Starkkupfer-HV/LV-PCB (180×112 mm, 0 Kollisionen, 9,0 mm IEC-60664-1-Isolationsfräsung)">
+  <img src="docs/bilder/platine_pcb_3d.png" width="49%" alt="Fotorealistisches Blender-4-Cycles-3D-Studiorendering des 800-V-SiC-B6-Traktionsinverters mit offenem IEC-60664-1-Frässchlitz, MKP-Folienkondensatoren, Keramik-HV-Sicherung, Manganin-Shunt, STM32G474 und Messing-M5-Busbars">
 </p>
 
 *Im VKN (`V60-PLATINE` / `cae_cli.py platine`) automatisch gebaut und samt
@@ -149,8 +150,13 @@ eingebettetem Live-`platine-designer` direkt ins rechte Lauffenster des Agenten
 gestreamt: ein **3-Phasen-B6-Traktionsinverter (`HV-800V`, 800 V / 400 A, 1200-V-SiC-MOSFETs,
 5,7-kV-DESAT-Treiber, STM32G474-FOC, ISO1042 CAN-FD, Resolver)** auf 3 Platinen um
 den Stator (`P1` HV-Zwischenkreis/DC-DC, `P2` B6-Leistungsstufe, `P3` FOC-Controller)
-mit 34 Bauteilen, 242 orthogonalen H/V-Leitungen, 34 Knoten und domänenfarbigem
-HV/LV-PCB-Placement.*
+— als **DIN-A3-Schaltplan nach IEC 60617 / ISO 7200** (echte Vektorsymbole für
+SiC-MOSFET/Body-Diode, Sicherung, 4-Leiter-Shunt, Folienkondensatoren, NTC,
+Hall-Sensoren, 5,7-kVrms-Trennbarriere, Netz-Flags & Schriftfeld), **DRC-geprüftes
+4-Lagen-Starkkupfer-PCB (105 µm Cu)** (`180×112 mm`, **0 Kollisionen**, **9,0 mm
+IEC-60664-1-Isolationsfräsung ≥ 8,0 mm**, laminierte `F.Cu`/`B.Cu`-Busflächen,
+ENIG-Pads und 50 Thermal-/GND-Vias) sowie **fotorealistisches 3D-Studio-Rendering in
+Blender 4 Cycles** (`ema_pcb_3d_blender.py`, RTX 3090 CUDA, ~7 s).*
 
 <p align="center">
   <img src="docs/bilder/fx3d_luftspalt_oelnebel.png" width="88%" alt="FluidX3D GPU-LBM Luftspalt-Strömung (Taylor-Couette) mit 6000 Öltröpfchen bei 16.000 1/min">

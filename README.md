@@ -128,12 +128,13 @@ honestly refuse sign-off and trigger **`LOOP-02 (V40-THERM → V20-ELMAG)`** bec
 generated automatically during the `V20-ELMAG` subagent step.*
 
 <p align="center">
-  <img src="docs/bilder/platine_anordnung.png" width="49%" alt="3-board HV-800V radial tube arrangement around the 240 mm stator">
-  <img src="docs/bilder/platine_schaltplan.png" width="49%" alt="H/V-routed 3-phase B6 traction inverter schematic: 34 components, 242 wires, 34 junctions">
+  <img src="docs/bilder/platine_anordnung.png" width="44%" alt="3-board HV-800V radial tube arrangement around the 240 mm stator">
+  <img src="docs/bilder/platine_schaltplan.png" width="54%" alt="IEC 60617 / ISO 7200 DIN A3 schematic of the 3-phase B6 HV-800V SiC traction inverter with 5.7 kVrms galvanic isolation barrier">
 </p>
 
 <p align="center">
-  <img src="docs/bilder/platine_pcb.png" width="60%" alt="HV/LV PCB placement with IEC 60664-1 clearance domains">
+  <img src="docs/bilder/platine_pcb.png" width="49%" alt="DRC-verified 4-layer 105 µm copper HV/LV inverter PCB (180×112 mm, 0 collisions, 9.0 mm IEC 60664-1 milled isolation slot)">
+  <img src="docs/bilder/platine_pcb_3d.png" width="49%" alt="Photorealistic Blender 4 Cycles 3D studio render of the 800 V SiC B6 traction inverter PCB with milled IEC 60664-1 air slot, MKP film capacitors, ceramic HV fuse, Manganin shunt, STM32G474 and M5 brass busbars">
 </p>
 
 *Built automatically inside the VKN (`V60-PLATINE` / `cae_cli.py platine`) and streamed
@@ -141,8 +142,13 @@ into the Agent's right-hand live pane together with an embedded interactive
 `platine-designer`: a **3-phase B6 traction inverter (`HV-800V`, 800 V / 400 A, 1200 V
 SiC MOSFETs, 5.7 kV isolated DESAT gate drivers, STM32G474 FOC, ISO1042 CAN-FD,
 Resolver)** across 3 radial boards (`P1` HV DC-link/DC-DC, `P2` B6 power stage, `P3`
-FOC controller) with 34 components, 242 orthogonal wires, 34 junctions and domain-coded
-HV/LV PCB placement.*
+FOC controller) — rendered as a **DIN A3 IEC 60617 / ISO 7200 engineering schematic**
+(vector MOSFET/body-diode, fuse, Kelvin shunt, film caps, NTC, Hall sensors, 5.7 kVrms
+isolation barrier, named net flags), a **DRC-verified 4-layer 105 µm heavy-copper
+HV/LV PCB** (`180×112 mm`, **0 collisions**, **9.0 mm milled IEC 60664-1 isolation
+slot ≥ 8.0 mm**, laminated `F.Cu`/`B.Cu` bus pours, ENIG pads and 50 thermal/GND vias),
+and a **photorealistic Blender 4 Cycles 3D studio render** (`ema_pcb_3d_blender.py`,
+RTX 3090 CUDA, ~7 s).*
 
 <p align="center">
   <img src="docs/bilder/fx3d_luftspalt_oelnebel.png" width="88%" alt="FluidX3D GPU LBM airgap Taylor-Couette flow with 6000 oil-mist droplets at 16,000 rpm">

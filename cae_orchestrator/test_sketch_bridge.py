@@ -128,10 +128,28 @@ def main() -> int:
                   pkg["design"]["arrangement"]["tube"]["od_mm"] == geom["statorOD"])
             check(f"{label}: V-Modell-Projektkarte mit 6 Wunschbauteilen",
                   len(pkg["card"]["wish_parts"]) == 6 and "2 parallele Module" in pkg["card"]["requirements"])
-            if label == "hv400":
+            # DRC-geprüftes 4-Lagen-HV/LV-Zonen-PCB über ALLE Spannungsklassen prüfen
+            pcb_s = LE.compute_structured_pcb_layout(pkg["design"])
+            pm = pcb_s["metrics"]
+            check(f"{label}: PCB-DRC 0 Kollisionen & HV/LV >= {exp_clr} mm",
+                  pcb_s["ok"] is True and pm["drc_ok"] is True
+                  and pm["drc_overlaps"] == 0 and pm["min_hv_lv_gap_mm"] >= exp_clr
+                  and len(pcb_s["pours"]) >= 6 and len(pcb_s["tracks"]) >= 20
+                  and len(pcb_s["vias"]) >= 40 and len(pcb_s["slots"]) >= 2,
+                  str(pm))
+            if label in ("hv400", "hv800"):
                 # Live-Grafik-Renderer (Schritt 1..3 für rechtes Agenten-Lauffenster) prüfen
                 p_arr = LE.render_arrangement_png(pkg["design"], os.path.join(pd, "charts", "platine_anordnung.png"))
                 p_sch = LE.render_schematic_png(pkg["design"], os.path.join(pd, "charts", "platine_schaltplan.png"), beautified=True)
+                p_pcb = LE.render_pcb_png(pcb_s, pkg["design"], os.path.join(pd, "charts", "platine_pcb.png"))
+                for lbl_p, fp in (("Anordnung", p_arr), ("Schaltplan", p_sch), ("PCB", p_pcb)):
+                    with open(fp, "rb") as f:
+                        hdr = f.read(8)
+                    check(f"{label}: PNG-Renderer {lbl_p} erzeugt gültiges PNG",
+                          hdr == b"\x89PNG\r\n\x1a\n" and os.path.getsize(fp) > 5000,
+                          f"{fp} ({os.path.getsize(fp)} B)")
+            if label == "hv400":
+                # Rückwärtskompatibilität für minimale/externe PCB-Dicts prüfen
                 mock_pcb = {
                     "ok": True, "board_w_mm": 120.0, "board_h_mm": 80.0,
                     "items": [
@@ -142,13 +160,23 @@ def main() -> int:
                     "ratsnest": [{"x1": 25, "y1": 25, "x2": 95, "y2": 50}],
                     "metrics": {"min_hv_lv_gap_mm": 6.2, "hv_target_mm": 4.5, "ratsnest_before_mm": 300, "ratsnest_after_mm": 180},
                 }
-                p_pcb = LE.render_pcb_png(mock_pcb, pkg["design"], os.path.join(pd, "charts", "platine_pcb.png"))
-                for lbl_p, fp in (("Anordnung", p_arr), ("Schaltplan", p_sch), ("PCB", p_pcb)):
-                    with open(fp, "rb") as f:
-                        hdr = f.read(8)
-                    check(f"PNG-Renderer {lbl_p} erzeugt gültiges PNG",
-                          hdr == b"\x89PNG\r\n\x1a\n" and os.path.getsize(fp) > 5000,
-                          f"{fp} ({os.path.getsize(fp)} B)")
+                p_mock = LE.render_pcb_png(mock_pcb, pkg["design"], os.path.join(pd, "charts", "platine_pcb_mock.png"))
+                with open(p_mock, "rb") as f:
+                    hdr = f.read(8)
+                check("PNG-Renderer PCB Legacy-Fallback OK",
+                      hdr == b"\x89PNG\r\n\x1a\n" and os.path.getsize(p_mock) > 5000)
+            if label == "hv800":
+                import shutil as _sh
+                if _sh.which("blender"):
+                    p_3d = LE.render_pcb_3d_png(
+                        pcb_s, pkg["design"], os.path.join(pd, "charts", "platine_pcb_3d.png"),
+                        samples=16, res_x=480, res_y=300,
+                    )
+                    with open(p_3d, "rb") as f:
+                        hdr3 = f.read(8)
+                    check("hv800: Blender-3D-PCB-Render erzeugt gültiges PNG",
+                          hdr3 == b"\x89PNG\r\n\x1a\n" and os.path.getsize(p_3d) > 15000,
+                          f"{p_3d} ({os.path.getsize(p_3d)} B)")
 
     print("4. CLI-Verben platine & wissen registriert")
     import cae_cli

@@ -681,248 +681,38 @@ def render_arrangement_png(design: dict[str, Any], out_path: str) -> str:
         plt.close(fig)
 
 
+def compute_structured_pcb_layout(design: dict[str, Any]) -> dict[str, Any]:
+    """Erzeugt ein DRC-geprüftes 4-Lagen-HV/LV-Zonen-PCB-Layout (delegiert an ema_ecad_render)."""
+    import ema_ecad_render
+    return ema_ecad_render.compute_structured_pcb_layout(design)
+
+
 def render_schematic_png(design: dict[str, Any], out_path: str, *, beautified: bool = False) -> str:
-    """Rendert den 3-Phasen-B6-Schaltplan (Bauteile, H/V-Leitungen, Knoten, Platinen-Zonen) als PNG."""
-    import matplotlib
-    matplotlib.use("Agg")
-    import matplotlib.pyplot as plt
-    from matplotlib.patches import Circle, FancyBboxPatch
-
-    comps = design.get("components") or []
-    wires = design.get("wires") or []
-    juncs = design.get("junctions") or []
-    specs = design.get("motor_specs") or {}
-    cls = design.get("inverter_class") or {}
-
-    fig, ax = plt.subplots(figsize=(13.5, 7.6), dpi=140)
-    fig.patch.set_facecolor("#ffffff")
-    ax.set_facecolor("#f8fafc")
-
-    # Platinen-Farben für saubere Bauteil-Badges (keine überlappenden Zonen nach H/V-Beautify)
-    board_badge = {
-        "P1": ("#d97706", "#fef3c7"),
-        "P2": ("#059669", "#d1fae5"),
-        "P3": ("#4f46e5", "#e0e7ff"),
-    }
-
-    # Leitungen (H/V-geroutet, nach Netzklasse farbcodiert)
-    for w in wires:
-        col, lw = _wire_color_width(w.get("net") or "", w.get("width") or 0.5)
-        ax.plot([float(w.get("x1") or 0), float(w.get("x2") or 0)],
-                [float(w.get("y1") or 0), float(w.get("y2") or 0)],
-                color=col, lw=lw, solid_capstyle="round", alpha=0.88, zorder=3)
-
-    # Knotenpunkte (Junctions)
-    for j in juncs:
-        col, _ = _wire_color_width(j.get("net") or "")
-        ax.add_patch(Circle((float(j.get("x") or 0), float(j.get("y") or 0)),
-                            radius=4.5, facecolor=col, edgecolor="#ffffff", lw=0.7, zorder=4))
-
-    # Bauteile als saubere Schaltsymbole / Blöcke
-    type_size = {
-        "MCU": (110, 220, "#dbeafe", "#1d4ed8"),
-        "DRV": (106, 62, "#ede9fe", "#6d28d9"),
-        "ISO": (106, 56, "#e0f2fe", "#0369a1"),
-        "DCDC": (106, 56, "#ffedd5", "#c2410c"),
-        "CURR": (104, 54, "#ccfbf1", "#0f766e"),
-        "MOSFET": (66, 68, "#fee2e2", "#b91c1c"),
-        "HV_CONN": (70, 56, "#fecaca", "#991b1b"),
-        "CONN": (72, 72, "#e2e8f0", "#334155"),
-        "BUS": (72, 72, "#e0e7ff", "#3730a3"),
-        "PWR": (48, 30, "#fef2f2", "#dc2626"),
-        "GND": (48, 30, "#eff6ff", "#1d4ed8"),
-        "FUSE": (64, 30, "#fef9c3", "#a16207"),
-        "SHUNT": (64, 30, "#fef3c7", "#b45309"),
-        "TEMP": (64, 30, "#f0fdf4", "#15803d"),
-        "R": (58, 24, "#f8fafc", "#334155"),
-        "C": (54, 28, "#f8fafc", "#334155"),
-    }
-    all_x, all_y = [], []
-    for c in comps:
-        cx, cy = float(c.get("x") or 0), float(c.get("y") or 0)
-        ctype = str(c.get("type") or "")
-        bw, bh, fill, edge = type_size.get(ctype, (64, 36, "#f8fafc", "#334155"))
-        if ctype == "MCU":
-            pins = int(c.get("pin_count") or 16)
-            bh = max(90, (pins // 2) * 18 + 20)
-        ax.add_patch(FancyBboxPatch(
-            (cx - bw / 2, cy - bh / 2), bw, bh,
-            boxstyle="round,pad=2", facecolor=fill, edgecolor=edge, lw=1.4, zorder=5,
-        ))
-        ref = str(c.get("ref") or "")
-        val = str(c.get("val") or "")
-        if len(val) > 22:
-            val = val[:20] + "…"
-        ax.text(cx, cy - (4 if bh >= 40 else 2), ref, ha="center", va="center",
-                fontsize=7.6, fontweight="bold", color="#0f172a", zorder=6)
-        if val:
-            ax.text(cx, cy + (10 if bh >= 40 else 8), val, ha="center", va="center",
-                    fontsize=6.3, color="#334155", zorder=6)
-        b_tag = str(c.get("board") or "")
-        if b_tag in board_badge:
-            bcol, bfill = board_badge[b_tag]
-            ax.text(cx + bw / 2 - 2, cy - bh / 2 + 2, b_tag, ha="right", va="top",
-                    fontsize=5.6, fontweight="bold", color=bcol,
-                    bbox={"boxstyle": "round,pad=0.14", "facecolor": bfill, "edgecolor": bcol, "lw": 0.6},
-                    zorder=7)
-        all_x.extend([cx - bw / 2 - 90, cx + bw / 2 + 90])
-        all_y.extend([cy - bh / 2 - 80, cy + bh / 2 + 80])
-
-    for w in wires:
-        all_x.extend([float(w.get("x1") or 0), float(w.get("x2") or 0)])
-        all_y.extend([float(w.get("y1") or 0), float(w.get("y2") or 0)])
-
-    ax.set_aspect("equal", adjustable="box")
-    if all_x and all_y:
-        ax.set_xlim(min(all_x), max(all_x))
-        ax.set_ylim(max(all_y), min(all_y))  # Y nach unten wie im Platinendesigner!
-    ax.grid(True, linestyle=":", color="#cbd5e1", linewidth=0.5, zorder=0)
-    ax.tick_params(labelsize=7, colors="#94a3b8")
-
-    # Farblegende unten
-    legend_items = [
-        ("#dc2626", "HV-Bus (+)"),
-        ("#1d4ed8", "HV-Masse (−)"),
-        ("#ea580c", "3-Phasen U/V/W"),
-        ("#7c3aed", "PWM / Gate-Treiber"),
-        ("#0f766e", "CAN-FD / Resolver / Logik"),
-    ]
-    handles = [plt.Line2D([0], [0], color=col, lw=2.5, label=lbl) for col, lbl in legend_items]
-    ax.legend(handles=handles, loc="lower center", bbox_to_anchor=(0.5, -0.07),
-              ncol=5, frameon=True, facecolor="#ffffff", edgecolor="#cbd5e1", fontsize=8)
-
-    opt_tag = "H/V-optimiert" if beautified else "Roh-Verlegung"
-    v_dc = float(specs.get("v_dc_V") or 400.0)
-    i_max = float(specs.get("i_max_A") or 400.0)
-    ax.set_title(
-        f"Schritt 2/3 · Schaltplan {design.get('project_name', '')} ({cls.get('klasse', '')}, "
-        f"{v_dc:.0f} V / {i_max:.0f} A) — {len(comps)} Bauteile · {len(wires)} Leitungen · "
-        f"{len(juncs)} Knoten ({opt_tag})",
-        fontsize=10.5, fontweight="bold", color="#0f172a", pad=10,
-    )
-    fig.tight_layout()
-    try:
-        return _save_fig_atomic(fig, out_path, dpi=140)
-    finally:
-        plt.close(fig)
+    """Rendert den 3-Phasen-B6-Schaltplan nach IEC 60617 / DIN EN ISO 7200 als PNG."""
+    import ema_ecad_render
+    return ema_ecad_render.render_iec_schematic_png(design, out_path, beautified=beautified)
 
 
 def render_pcb_png(pcb_res: dict[str, Any], design: dict[str, Any], out_path: str) -> str:
-    """Rendert das optimierte PCB-Placement (HV/LV-Zonen, Footprints, Ratsnest, Abstände) als PNG."""
-    import matplotlib
-    matplotlib.use("Agg")
-    import matplotlib.pyplot as plt
-    from matplotlib.patches import Circle, FancyBboxPatch, Rectangle
+    """Rendert das PCB-Layout im KiCad-Multi-Layer-Stil (F.Cu, B.Cu, ENIG, Vias, Isolationsfräsung)."""
+    import ema_ecad_render
+    return ema_ecad_render.render_kicad_pcb_png(pcb_res, design, out_path)
 
-    bw = float(pcb_res.get("board_w_mm") or 120.0)
-    bh = float(pcb_res.get("board_h_mm") or 80.0)
-    items = pcb_res.get("items") or []
-    holes = pcb_res.get("holes") or []
-    ratsnest = pcb_res.get("ratsnest") or []
-    metrics = pcb_res.get("metrics") or {}
 
-    fig, ax = plt.subplots(figsize=(11.0, 6.2), dpi=140)
-    fig.patch.set_facecolor("#ffffff")
-    ax.set_facecolor("#0b1220")
-
-    # Platinen-Umriss (FR-4 Dunkelgrün)
-    ax.add_patch(FancyBboxPatch(
-        (0, 0), bw, bh, boxstyle="round,pad=0.6",
-        facecolor="#123828", edgecolor="#4ade80", lw=2.0, zorder=1,
-    ))
-
-    # Befestigungsbohrungen
-    for h in holes:
-        hx = float(h.get("x_mm") if isinstance(h, dict) else h[0])
-        hy = float(h.get("y_mm") if isinstance(h, dict) else h[1])
-        ax.add_patch(Circle((hx, hy), 2.1, facecolor="#0b1220", edgecolor="#eab308", lw=1.2, zorder=2))
-
-    # Ratsnest (Luftlinien)
-    for seg in ratsnest[:400]:
-        if isinstance(seg, dict):
-            x1, y1 = float(seg.get("x1", seg.get("x1_mm", 0))), float(seg.get("y1", seg.get("y1_mm", 0)))
-            x2, y2 = float(seg.get("x2", seg.get("x2_mm", 0))), float(seg.get("y2", seg.get("y2_mm", 0)))
-        elif isinstance(seg, (list, tuple)) and len(seg) >= 4:
-            x1, y1, x2, y2 = float(seg[0]), float(seg[1]), float(seg[2]), float(seg[3])
-        else:
-            continue
-        ax.plot([x1, x2], [y1, y2], color="#38bdf8", lw=0.6, alpha=0.45, zorder=3)
-
-    # HV/LV-Footprints
-    dom_colors = {
-        "HV_POWER": ("#7f1d1d", "#f87171"),
-        "HV": ("#7f1d1d", "#f87171"),
-        "GATE_DRV": ("#4c1d95", "#c084fc"),
-        "ISO": ("#1e3a8a", "#60a5fa"),
-        "LV_CTRL": ("#14532d", "#4ade80"),
-        "LV": ("#14532d", "#4ade80"),
-    }
-    hv_xs, lv_xs = [], []
-    for it in items:
-        cx, cy = float(it.get("x_mm") or 0), float(it.get("y_mm") or 0)
-        bb = it.get("bbox")
-        if isinstance(bb, (list, tuple)) and len(bb) == 4:
-            x0, y0, x1, y1 = [float(v) for v in bb]
-            w, h = max(3.0, abs(x1 - x0)), max(3.0, abs(y1 - y0))
-            # Prüfen ob bbox absolut oder relativ zum Zentrum ist
-            rx = x0 if (x0 >= -5 and x1 <= bw + 5 and (x0 <= cx <= x1)) else (cx - w / 2)
-            ry = y0 if (y0 >= -5 and y1 <= bh + 5 and (y0 <= cy <= y1)) else (cy - h / 2)
-        else:
-            w, h = 8.0, 6.0
-            rx, ry = cx - w / 2, cy - h / 2
-        is_hv = bool(it.get("is_hv"))
-        ctype = str(it.get("type") or "").upper()
-        if ctype == "DRV":
-            fill, edge = "#4c1d95", "#c084fc"
-        elif ctype in ("ISO", "DCDC"):
-            fill, edge = "#1e3a8a", "#60a5fa"
-        elif is_hv or ctype in ("MOSFET", "HV_CONN", "FUSE", "SHUNT"):
-            fill, edge = "#7f1d1d", "#f87171"
-        elif ctype in ("MCU", "BUS", "CONN", "CURR", "TEMP"):
-            fill, edge = "#14532d", "#4ade80"
-        else:
-            fill, edge = "#1e293b", "#94a3b8"
-        ax.add_patch(Rectangle((rx, ry), w, h, facecolor=fill, edgecolor=edge, lw=1.2, alpha=0.92, zorder=4))
-        ax.text(rx + w / 2, ry + h / 2, str(it.get("ref") or ""),
-                ha="center", va="center", fontsize=6.6, fontweight="bold", color="#f8fafc", zorder=5)
-        if is_hv:
-            hv_xs.append(rx + w)
-            hv_xs.append(rx)
-        else:
-            lv_xs.append(rx)
-
-    # HV/LV-Isolationszone kennzeichnen, wenn trennbar
-    gap_mm = metrics.get("min_hv_lv_gap_mm")
-    tgt_mm = metrics.get("hv_target_mm")
-    gap_txt = f"HV/LV-Abstand: {gap_mm:.2f} mm (Soll ≥ {tgt_mm} mm)" if gap_mm is not None else f"Soll ≥ {tgt_mm} mm"
-    rn_b = metrics.get("ratsnest_before_mm")
-    rn_a = metrics.get("ratsnest_after_mm")
-    rn_txt = f" · Ratsnest: {rn_b:.0f} → {rn_a:.0f} mm" if (rn_b is not None and rn_a is not None) else ""
-
-    ax.set_xlim(-6, bw + 6)
-    ax.set_ylim(bh + 6, -6)
-    ax.set_aspect("equal", adjustable="box")
-    ax.set_xlabel("X [mm]", color="#334155", fontsize=8.5)
-    ax.set_ylabel("Y [mm]", color="#334155", fontsize=8.5)
-    ax.tick_params(colors="#475569", labelsize=8)
-    ax.set_title(
-        f"Schritt 3/3 · PCB-Placement {design.get('project_name', '')} "
-        f"({bw:.0f}×{bh:.0f} mm, {len(items)} Footprints) — {gap_txt}{rn_txt}",
-        fontsize=10.2, fontweight="bold", color="#0f172a", pad=10,
+def render_pcb_3d_png(
+    pcb_res: dict[str, Any],
+    design: dict[str, Any],
+    out_path: str,
+    *,
+    samples: int = 192,
+    res_x: int = 1920,
+    res_y: int = 1200,
+) -> str:
+    """Rendert das DRC-geprüfte PCB fotorealistisch in 3D via Blender 4 (Cycles CUDA/CPU)."""
+    import ema_pcb_3d_blender
+    return ema_pcb_3d_blender.render_pcb_3d_png(
+        pcb_res, design, out_path, samples=samples, res_x=res_x, res_y=res_y,
     )
-    handles = [
-        plt.Rectangle((0, 0), 1, 1, facecolor="#7f1d1d", edgecolor="#f87171", label="HV-Leistung"),
-        plt.Rectangle((0, 0), 1, 1, facecolor="#4c1d95", edgecolor="#c084fc", label="Gate-Treiber"),
-        plt.Rectangle((0, 0), 1, 1, facecolor="#1e3a8a", edgecolor="#60a5fa", label="Galv. Isolation"),
-        plt.Rectangle((0, 0), 1, 1, facecolor="#14532d", edgecolor="#4ade80", label="LV-Controller"),
-    ]
-    ax.legend(handles=handles, loc="lower center", bbox_to_anchor=(0.5, -0.14),
-              ncol=4, frameon=True, facecolor="#ffffff", edgecolor="#cbd5e1", fontsize=8)
-    fig.tight_layout()
-    try:
-        return _save_fig_atomic(fig, out_path, dpi=140)
-    finally:
-        plt.close(fig)
 
 
 def execute_inverter_build(
@@ -935,6 +725,7 @@ def execute_inverter_build(
     beautify: bool = True,
     optimize_pcb: bool = True,
     render_charts: bool = True,
+    render_3d: bool = True,
     step_delay_s: float = 0.0,
 ) -> dict[str, Any]:
     """Führt den kompletten Bau der 3-Phasen-B6-Leistungselektronik gegen den
@@ -1016,24 +807,29 @@ def execute_inverter_build(
         except Exception:
             pass
 
-    # Schritt 5: Optional PCB-Placement-Optimierung mit IEC 60664-1 HV/LV-Abstand
+    # Schritt 5: DRC-geprüftes HV/LV-Zonen-PCB (IEC 60664-1, 0 Kollisionen, 4-Lagen 105 µm Cu)
     pcb_metrics = None
     if optimize_pcb:
         try:
-            hv_gap = float(pkg["inverter_class"].get("clearance_mm") or 4.5)
-            pcb_res = _post_designer(
-                "/designer/optimize_pcb_layout",
-                {"design": design, "hv_clearance_mm": hv_gap},
-                timeout=45.0,
-            )
-            if isinstance(pcb_res, dict) and pcb_res.get("ok"):
-                pcb_metrics = pcb_res.get("metrics") or {}
-                pcb_metrics["board_w_mm"] = pcb_res.get("board_w_mm")
-                pcb_metrics["board_h_mm"] = pcb_res.get("board_h_mm")
-                if render_charts:
-                    p_pcb = os.path.join(charts_dir, "platine_pcb.png")
-                    render_pcb_png(pcb_res, design, p_pcb)
-                    rendered_charts.append("charts/platine_pcb.png")
+            pcb_res = compute_structured_pcb_layout(design)
+            pcb_metrics = dict(pcb_res.get("metrics") or {})
+            pcb_metrics["board_w_mm"] = pcb_res.get("board_w_mm")
+            pcb_metrics["board_h_mm"] = pcb_res.get("board_h_mm")
+            # Nachvollziehbare Ablage der geprüften PCB-Geometrie neben den Charts
+            os.makedirs(charts_dir, exist_ok=True)
+            with open(os.path.join(charts_dir, "platine_pcb_layout.json"), "w", encoding="utf-8") as f_pcb:
+                json.dump(pcb_res, f_pcb, indent=2, ensure_ascii=False)
+            if render_charts:
+                p_pcb = os.path.join(charts_dir, "platine_pcb.png")
+                render_pcb_png(pcb_res, design, p_pcb)
+                rendered_charts.append("charts/platine_pcb.png")
+                if render_3d:
+                    try:
+                        p_3d = os.path.join(charts_dir, "platine_pcb_3d.png")
+                        render_pcb_3d_png(pcb_res, design, p_3d)
+                        rendered_charts.append("charts/platine_pcb_3d.png")
+                    except Exception:
+                        pass
         except Exception:
             pcb_metrics = None
 
