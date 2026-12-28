@@ -276,8 +276,18 @@
     <button class="tab-btn"        id="tbtn-agenth"  onclick="switchTab('agenth')">🪽 Hermes</button>
     <button class="tab-btn"        id="tbtn-studio"  onclick="switchTab('studio')">📱 Studio</button>
   </div>
+  <label title="Aktives LLM für Berichte, Vergleich, Chat, Text→EMA, KI-Entwurf &amp; Studienberichte"
+         style="margin-left:auto;display:flex;align-items:center;gap:5px;font-size:.73rem;color:#9ab;white-space:nowrap">
+    <span>LLM:</span>
+    <select id="global_llm_model" onchange="onGlobalLlmChange(this.value)"
+            style="background:#0f0f1a;border:1px solid #3a4a63;color:#e6eef8;padding:5px 7px;border-radius:5px;font-size:.73rem;max-width:215px">
+      <option value="muse-glimmer-1.5:ctx100k" selected>🏠 muse-glimmer-1.5:ctx100k</option>
+      <option value="qwen4:ctx100k">🏠 qwen4:ctx100k</option>
+      <option value="qwen3.8:27b-mtp-q4_K_M-ctx100k">🏠 qwen3.8:27b-mtp-q4_K_M-ctx100k</option>
+    </select>
+  </label>
   <button id="btn-agent" onclick="switchTab('agent')" title="PI im Browser: links der Agent, rechts die Ergebnisse"
-          style="margin-left:auto;background:#3a4a63;width:auto;padding:8px 16px;font-size:.82rem;white-space:nowrap;border-radius:5px">🤖 Agent</button>
+          style="margin-left:8px;background:#3a4a63;width:auto;padding:8px 16px;font-size:.82rem;white-space:nowrap;border-radius:5px">🤖 Agent</button>
   <button id="btn-global-save" onclick="openSaveModal()" title="Alles Speicherbare an einer Stelle sichern (mit Vorschau + Auswahl)"
           style="margin-left:8px;background:#2e7d4a;width:auto;padding:8px 16px;font-size:.82rem;white-space:nowrap;border-radius:5px">💾 Speichern</button>
 </div>
@@ -448,15 +458,52 @@
           <div class="section-h">📄 PDF-Bericht</div>
           <div id="pj_report_hint" style="font-size:.74rem;color:#889;margin-bottom:10px;line-height:1.5">
             Technischer Bericht für das aktive Projekt. Kennwerte und Tabellen sind deterministisch, die
-            erläuternde Prosa schreibt ein lokales LLM. <b>Standard</b> = der 7-teilige Bericht;
-            <b>6-Experten</b> ergänzt sechs Fach-Gutachten (EM, Kennlinie, Luftspalt, Festigkeit, Thermik,
-            Fahrzyklus). Beide binden — sofern vorhanden — die <b>3D-Feldberechnung (Elmer)</b> mit ein.
+            erläuternde Prosa schreibt das gewählte LLM. <b>Standard</b> = der 7-teilige Bericht;
+            <b>Experten-Gremium</b> ergänzt Fach-Gutachten (je nach vorhandenen Daten inkl. 3D-FEM &amp; Kühlung)
+            samt Gesamtwertung, Vorsitz-Synthese und QS-Prüfung.
           </div>
-          <div style="display:flex;gap:8px;flex-wrap:wrap">
+          <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:8px">
+            <label style="font-size:.74rem;color:#9ab;display:flex;align-items:center;gap:6px;flex:1;min-width:220px">Modell:
+              <select id="report_model" style="flex:1;background:#0f0f1a;border:1px solid #444;color:#eee;padding:5px 6px;border-radius:4px;font-size:.74rem">
+                <option value="muse-glimmer-1.5:ctx100k" selected>🏠 muse-glimmer-1.5:ctx100k (Standard · 100k/100k)</option>
+                <option value="qwen4:ctx100k">🏠 qwen4:ctx100k (100k/65k)</option>
+                <option value="qwen3.8:27b-mtp-q4_K_M-ctx100k">🏠 qwen3.8:27b-mtp-q4_K_M-ctx100k (100k/65k)</option>
+              </select>
+            </label>
+          </div>
+          <details id="report_gremium_opts" style="margin-bottom:10px;font-size:.73rem;color:#9ab">
+            <summary style="cursor:pointer;color:#9bd">⚙ Gremium- &amp; QS-Optionen (optional)</summary>
+            <div style="display:flex;flex-direction:column;gap:6px;margin-top:8px;padding:8px;background:#1a1e26;border:1px solid #2e3644;border-radius:5px">
+              <label style="display:flex;align-items:center;gap:6px">Experten-Modell:
+                <select id="report_expert_model" style="flex:1;background:#0f0f1a;border:1px solid #444;color:#eee;padding:4px 6px;border-radius:4px;font-size:.73rem">
+                  <option value="">(wie Berichtsmodell / Env)</option>
+                </select>
+              </label>
+              <label style="display:flex;align-items:center;gap:6px">QS-Modell:
+                <select id="report_qs_model" style="flex:1;background:#0f0f1a;border:1px solid #444;color:#eee;padding:4px 6px;border-radius:4px;font-size:.73rem">
+                  <option value="">(wie Experten-Modell / Env)</option>
+                </select>
+              </label>
+              <div style="display:flex;gap:14px;flex-wrap:wrap;padding-top:2px">
+                <label style="display:flex;align-items:center;gap:5px;cursor:pointer">
+                  <input type="checkbox" id="report_synthese" checked> Gremiumsvorsitz (Synthese)
+                </label>
+                <label style="display:flex;align-items:center;gap:5px;cursor:pointer">
+                  <input type="checkbox" id="report_qs" checked> QS-Prüfung (Stichprobe vs. Rohdaten)
+                </label>
+                <label style="display:flex;align-items:center;gap:5px;cursor:pointer" title="Bereits gespeicherte Experten-Befunde (expert_outputs.json) wiederverwenden statt neu zu rechnen">
+                  <input type="checkbox" id="report_resume"> Zwischenstände fortsetzen (Resume)
+                </label>
+              </div>
+            </div>
+          </details>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
             <button id="btn_report" onclick="generateReport('standard')" disabled
                     style="background:#2c5d8a;padding:8px 12px;font-size:.78rem">📄 Bericht (Standard)</button>
             <button id="btn_report_agentic" onclick="generateReport('agentic')" disabled
-                    style="background:#5a4a7a;padding:8px 12px;font-size:.78rem">🧠 6-Experten-Bericht</button>
+                    style="background:#5a4a7a;padding:8px 12px;font-size:.78rem">🧠 Experten-Gremium (PDF)</button>
+            <button id="btn_report_abort" onclick="abortReport()" style="display:none;background:#8e3030;padding:8px 12px;font-size:.78rem">⏹ Abbrechen</button>
+            <span id="pj_report_qs_badge" style="display:none;font-size:.72rem;padding:2px 8px;border-radius:10px;font-weight:600"></span>
           </div>
           <div id="report_status" style="display:none;margin-top:10px">
             <div id="report_msg" style="font-size:.74rem;color:#9ab;margin-bottom:5px">…</div>
@@ -4251,23 +4298,41 @@
         <div style="margin-top:10px;display:flex;gap:8px;align-items:center">
           <button id="btn_compare" style="background:var(--acc);padding:8px 18px;font-size:.82rem">⚖ Vergleich starten</button>
           <button id="btn_cmp_report" onclick="makeComparisonReport()" style="background:#8e44ad;padding:8px 14px;font-size:.78rem">📄 Vergleichsbericht</button>
-          <button id="btn_cmp_report_ag" onclick="makeComparisonReport(true)" style="background:#6c3483;padding:8px 14px;font-size:.78rem">🧠 6-Experten-Recherche (PDF)</button>
+          <button id="btn_cmp_report_ag" onclick="makeComparisonReport(true)" style="background:#6c3483;padding:8px 14px;font-size:.78rem">🧠 Experten-Gremium (PDF)</button>
           <button id="btn_cmp_report_triple" onclick="makeComparisonReportTriple()" style="background:#2c5f8e;padding:8px 14px;font-size:.78rem">🔬 3 Modelle nacheinander</button>
+          <button id="btn_cmp_report_abort" onclick="abortReport()" style="display:none;background:#8e3030;padding:8px 12px;font-size:.78rem">⏹ Abbrechen</button>
           <label style="font-size:.74rem;color:#888">Modell:
             <select id="cmp_model" style="background:#0f0f1a;border:1px solid #444;color:#eee;padding:5px 6px;border-radius:4px;font-size:.74rem">
-              <option value="qwen3.8:27b-mtp-q4_K_M-ctx100k" selected>qwen3.8 MTP (27B, 100k Kontext, Standard)</option>
-              <option value="qwen-gross:latest">qwen-gross (27B, 96k Kontext, bisheriger Standard)</option>
-              <option value="qwen3.8:latest">qwen3.8 (27B, gleiche Gewichte, 32k)</option>
-              <option value="ministral-3:14b">ministral-3:14b (schneller)</option>
-              <option value="gemma4:26b">gemma4:26b</option>
-              <option value="gemma4:e4b">gemma4:e4b</option>
-              <option value="medgemma:27b">medgemma:27b</option>
+              <option value="muse-glimmer-1.5:ctx100k" selected>🏠 muse-glimmer-1.5:ctx100k (Standard · 100k/100k)</option>
+              <option value="qwen4:ctx100k">🏠 qwen4:ctx100k (100k/65k)</option>
+              <option value="qwen3.8:27b-mtp-q4_K_M-ctx100k">🏠 qwen3.8:27b-mtp-q4_K_M-ctx100k (100k/65k)</option>
             </select>
           </label>
           <button onclick="refreshComparePicker()" style="background:#444;padding:8px 14px;font-size:.78rem">⟳ Liste neu laden</button>
           <span id="cmp-count" style="font-size:.78rem;color:#888"></span>
           <span id="cmp-report-status" style="font-size:.75rem;color:#888"></span>
         </div>
+        <details id="cmp_gremium_opts" style="margin-top:8px;font-size:.73rem;color:#9ab">
+          <summary style="cursor:pointer;color:#9bd">⚙ Vergleichs-Gremium &amp; QS-Optionen (optional)</summary>
+          <div style="display:flex;gap:12px;flex-wrap:wrap;align-items:center;margin-top:6px;padding:8px;background:#141824;border:1px solid #2e3644;border-radius:5px">
+            <label style="display:flex;align-items:center;gap:5px">Experten-Modell:
+              <select id="cmp_expert_model" style="background:#0f0f1a;border:1px solid #444;color:#eee;padding:4px 6px;border-radius:4px;font-size:.73rem">
+                <option value="">(wie Berichtsmodell / Env)</option>
+              </select>
+            </label>
+            <label style="display:flex;align-items:center;gap:5px">QS-Modell:
+              <select id="cmp_qs_model" style="background:#0f0f1a;border:1px solid #444;color:#eee;padding:4px 6px;border-radius:4px;font-size:.73rem">
+                <option value="">(wie Experten-Modell / Env)</option>
+              </select>
+            </label>
+            <label style="display:flex;align-items:center;gap:5px;cursor:pointer">
+              <input type="checkbox" id="cmp_synthese" checked> Gremiumsvorsitz (Synthese)
+            </label>
+            <label style="display:flex;align-items:center;gap:5px;cursor:pointer">
+              <input type="checkbox" id="cmp_qs" checked> QS-Prüfung
+            </label>
+          </div>
+        </details>
         <div id="cmp-triple-links" style="margin-top:8px;display:flex;flex-direction:column;gap:4px"></div>
       </div>
 

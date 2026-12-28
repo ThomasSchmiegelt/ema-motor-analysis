@@ -1741,8 +1741,9 @@ def text2ema():
         return "", 200
     import ema_text2ema
     data = request.get_json(force=True)
+    model = (data.get("model") or "").strip() or None
     try:
-        return jsonify(ema_text2ema.derive(data.get("description", "")))
+        return jsonify(ema_text2ema.derive(data.get("description", ""), model=model))
     except urllib.error.URLError:
         return jsonify({"error": "Ollama nicht erreichbar (localhost:11434)."}), 503
     except Exception as e:
@@ -3074,6 +3075,7 @@ def chat():
         return jsonify({"error": "leere Nachricht"}), 400
     history = data.get("history") or []
     scope = data.get("scope", "project")
+    chat_model = (data.get("model") or "").strip() or LLM_MODEL
     try:
         if scope == "compare":
             import ema_compare
@@ -3081,7 +3083,7 @@ def chat():
             variants = ema_compare.load_projects(PROJECTS_ROOT, ids)
             if len(variants) < 2:
                 return jsonify({"error": "Mindestens 2 Projekte für den Vergleichs-Chat wählen"}), 400
-            return jsonify({"reply": ema_chat.chat_compare(msg, history, variants)})
+            return jsonify({"reply": ema_chat.chat_compare(msg, history, variants, model=chat_model)})
 
         # ── Projektbezug: ausdrueckliche Kennung vor dem aktiven Zustand ──
         pid = str(data.get("project_id") or "").strip()
@@ -3125,6 +3127,7 @@ def chat():
 
         erg = ema_chat.chat_results(msg, history, results, meta=meta,
                                     project_dir=pd, kennung=kennung,
+                                    model=chat_model,
                                     werkzeuge=data.get("werkzeuge", True) is not False)
         if pd:
             ema_chat.verlauf_anhaengen(pd, kennung, "user", msg)
@@ -3550,6 +3553,10 @@ def list_projects():
                     card["parent"]          = (man.get("lineage") or {}).get("parent")
                     card["links_count"]     = len(man.get("links", []))
                     card["evolution_count"] = len(man.get("evolution", []))
+                    rqs = man.get("report_qs") or {}
+                    if isinstance(rqs, dict):
+                        card["qs_verdict"]  = rqs.get("verdict")
+                        card["expert_avg"]  = rqs.get("expert_avg")
             except Exception:
                 pass
             if has_results:
@@ -3929,144 +3936,18 @@ def import_bundle():
     return jsonify({"status": "imported", "id": new_id, "label": name})
 
 
-# ── Report generation (LLM → PDF) ────────────────────────────────────────────
-
-@app.route("/project/<pid>/report", methods=["POST"])
-def make_report(pid: str):
-    if not _safe_name(pid):
-        return jsonify({"error": "ungültiger Projektname"}), 403
-    proj = os.path.join(PROJECTS_ROOT, pid)
-    if not os.path.isdir(proj):
-        return jsonify({"error": "Projekt nicht gefunden"}), 404
-    if _report_state["status"] == "running":
-        return jsonify({"error": "Berichtgenerierung läuft bereits"}), 409
-
-    body          = request.get_json(silent=True) or {}
-    model         = body.get("model", LLM_MODEL)
-    mode          = body.get("mode", "standard")          # "standard" | "agentic"
-    expert_model  = body.get("expert_model", None)        # defaults to model
-
-    _report_state.update({"status": "running", "progress": 0, "log": [],
-                          "pdf_path": None, "project_id": pid, "mode": mode})
-
-    def _cb(msg, pct):
-        _report_state["log"].append(msg)
-        if pct is not None: _report_state["progress"] = int(pct)
-
-    def _run_report():
-        try:
-            if mode == "agentic":
-                from ema_report import generate_report_agentic
-                r = generate_report_agentic(
-                    proj, model=model, expert_model=expert_model, progress_cb=_cb)
-            else:
-                from ema_report import generate_report
-                r = generate_report(proj, model=model, progress_cb=_cb)
-            _report_state["pdf_path"] = r["pdf"]
-            _report_state["rag_md_path"] = r.get("rag_md")
-            # "Immer nur der letzte Bericht": drop the other-mode PDF so exactly one
-            # report stays in the project (and thus a single entry in the gallery).
-            # ... und zwar in den Papierkorb: es ist ein fertiger Bericht,
-            # und wer gerade den agentischen erzeugt hat, wollte damit nicht
-            # zwingend den Standardbericht vernichten.
-            _keep = os.path.basename(r["pdf"])
-            for _other in ("bericht.pdf", "bericht_agentisch.pdf"):
-                _op = os.path.join(proj, _other)
-                if _other != _keep and os.path.exists(_op):
-                    try:
-                        import ema_ablage
-                        ema_ablage.entsorgen(
-                            _op, f"durch {_keep} ersetzt", bestaetigt=True,
-                            project_dir=proj)
-                    except Exception:                        # noqa: BLE001
-                        pass
-            _report_state["status"]   = "done"
-            _report_state["progress"] = 100
-            # Projektakte: Bericht erzeugt → Asset + Status 'berichtet'. Soft.
-            try:
-                import ema_projekt
-                ema_projekt.update(proj, status="berichtet",
-                                   assets={"report": os.path.basename(r["pdf"])})
-                ema_projekt.append_evolution(proj, {"action": "report",
-                                                    "ref": os.path.basename(r["pdf"])})
-            except Exception:
-                pass
-        except Exception as e:
-            import traceback
-            _report_state["log"].append(
-                f"FATAL: {e}\n{traceback.format_exc()[:400]}")
-            _report_state["status"] = "error"
-
-    threading.Thread(target=_run_report, daemon=True).start()
-    return jsonify({"status": "started", "project": pid,
-                    "model": model, "mode": mode}), 202
-
-
-@app.route("/report/status")
-def report_status():
-    return jsonify({
-        "status":     _report_state["status"],
-        "progress":   _report_state["progress"],
-        "log":        _report_state["log"][-30:],
-        "project_id": _report_state.get("project_id"),
-        "has_pdf":    bool(_report_state.get("pdf_path") and
-                            os.path.exists(_report_state["pdf_path"])),
-        "has_rag_md": bool(_report_state.get("rag_md_path") and
-                            os.path.exists(_report_state["rag_md_path"])),
-    })
-
-
-@app.route("/project/<pid>/report/download")
-def download_report(pid: str):
-    if not _safe_name(pid):
-        return "", 403
-    mode = request.args.get("mode", "standard")
-    if mode == "latest":
-        fname = _latest_report(os.path.join(PROJECTS_ROOT, pid)) or "bericht.pdf"
-    else:
-        fname = "bericht_agentisch.pdf" if mode == "agentic" else "bericht.pdf"
-    pdf = os.path.join(PROJECTS_ROOT, pid, fname)
-    if not os.path.exists(pdf):
-        # fall back to whichever exists
-        for fallback in ("bericht_agentisch.pdf", "bericht.pdf"):
-            alt = os.path.join(PROJECTS_ROOT, pid, fallback)
-            if os.path.exists(alt):
-                pdf = alt
-                fname = fallback
-                break
-        else:
-            return jsonify({"error": "Bericht noch nicht erzeugt"}), 404
-    return send_file(pdf, as_attachment=True, download_name=f"{pid}_{fname}")
-
-
-@app.route("/project/<pid>/report/rag_md")
-def download_report_rag_md(pid: str):
-    """Download the value-free RAG markdown (bericht_rag.md) of a project."""
-    if not _safe_name(pid):
-        return "", 403
-    path = os.path.join(PROJECTS_ROOT, pid, "bericht_rag.md")
-    if not os.path.exists(path):
-        return jsonify({"error": "RAG-Markdown noch nicht erzeugt"}), 404
-    return send_file(path, as_attachment=True, download_name=f"{pid}_bericht_rag.md")
-
-
-@app.route("/project/<pid>/report/rag_md/add", methods=["POST"])
-def add_report_rag_md(pid: str):
-    """Add the project's value-free RAG markdown to the knowledge base (category 'doku')."""
-    if not _safe_name(pid):
-        return jsonify({"error": "ungültiger Projektname"}), 403
-    path = os.path.join(PROJECTS_ROOT, pid, "bericht_rag.md")
-    if not os.path.exists(path):
-        return jsonify({"error": "RAG-Markdown noch nicht erzeugt"}), 404
-    try:
-        with open(path, encoding="utf-8") as f:
-            text = f.read()
-        import ema_rag
-        res = ema_rag.add_text(text, title=f"Auslegungsbericht {pid}",
-                               category="doku")
-        return jsonify({"status": "added", **(res if isinstance(res, dict) else {})})
-    except Exception as e:
-        return jsonify({"error": str(e)}), 500
+# ── Berichts-, Vergleichsberichts- und LLM-Katalog-Routen (Flask-Blueprint) ──
+# Ausgelagert nach ``ema_report_routes.py`` (teilt sich ``_report_state`` mit
+# diesem Modul, inkl. /llm/modelle, /project/<pid>/report, /report/abort,
+# /report/status, /project/<pid>/report/download|rag_md und /compare/report).
+from ema_report_routes import create_report_blueprint as _create_report_bp
+app.register_blueprint(_create_report_bp(
+    projects_root=PROJECTS_ROOT,
+    report_state=_report_state,
+    safe_name=_safe_name,
+    latest_report=_latest_report,
+    default_model=LLM_MODEL,
+))
 
 
 @app.route("/compare")
@@ -4763,61 +4644,8 @@ def project_video(pid: str, mode: str):
                      download_name=f"{pid}_{mode}.mp4")
 
 
-# ── Comparison report (multiple variants → one PDF) ──────────────────────────
-
-@app.route("/compare/report", methods=["POST"])
-def compare_report():
-    if _report_state["status"] == "running":
-        return jsonify({"error": "Berichtgenerierung läuft bereits"}), 409
-    body = request.get_json(force=True) or {}
-    ids = [i.strip() for i in body.get("ids", []) if _safe_name(str(i).strip())]
-    if len(ids) < 2:
-        return jsonify({"error": "Mindestens 2 Projekte wählen"}), 400
-    ids = ids[:10]
-    model = body.get("model", LLM_MODEL)
-    agentic = bool(body.get("agentic")) or body.get("mode") == "agentic"
-
-    import time
-    out_dir = os.path.join(PROJECTS_ROOT, "_comparisons",
-                           time.strftime("%Y%m%d_%H%M%S"))
-    os.makedirs(out_dir, exist_ok=True)
-    _report_state.update({"status": "running", "progress": 0, "log": [],
-                          "pdf_path": None, "project_id": os.path.basename(out_dir),
-                          "mode": "comparison"})
-
-    def _cb(msg, pct):
-        _report_state["log"].append(msg)
-        if pct is not None:
-            _report_state["progress"] = int(pct)
-
-    def _run_cmp():
-        try:
-            if agentic:
-                from ema_report import generate_comparison_report_agentic
-                r = generate_comparison_report_agentic(ids, PROJECTS_ROOT, out_dir,
-                                                       model=model, progress_cb=_cb)
-            else:
-                from ema_report import generate_comparison_report
-                r = generate_comparison_report(ids, PROJECTS_ROOT, out_dir,
-                                               model=model, progress_cb=_cb)
-            _report_state["pdf_path"] = r["pdf"]
-            _report_state["status"] = "done"
-            _report_state["progress"] = 100
-        except Exception as e:
-            import traceback
-            _report_state["log"].append(f"FATAL: {e}\n{traceback.format_exc()[:400]}")
-            _report_state["status"] = "error"
-
-    threading.Thread(target=_run_cmp, daemon=True).start()
-    return jsonify({"status": "started", "ids": ids, "model": model}), 202
-
-
-@app.route("/compare/report/download")
-def compare_report_download():
-    pdf = _report_state.get("pdf_path")
-    if _report_state.get("mode") != "comparison" or not pdf or not os.path.exists(pdf):
-        return jsonify({"error": "Kein Vergleichsbericht erzeugt"}), 404
-    return send_file(pdf, as_attachment=True, download_name="vergleichsbericht.pdf")
+# (Comparison report routes /compare/report und /compare/report/download liegen
+# im Blueprint ``ema_report_routes.py``.)
 
 
 # ── Variant sets (parameter studies) ─────────────────────────────────────────

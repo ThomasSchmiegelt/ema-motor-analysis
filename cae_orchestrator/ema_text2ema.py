@@ -686,10 +686,11 @@ def _prompt(description: str, context: str = "") -> str:
     )
 
 
-def derive(description: str, timeout: int = 180) -> dict:
+def derive(description: str, timeout: int = 180, model: str | None = None) -> dict:
     """Return {params, begruendung, model}. params is always complete + valid."""
     if not (description or "").strip():
         raise ValueError("Leere Beschreibung")
+    ziel_modell = (model or "").strip() or DEFAULT_MODEL
     # RAG: ground the derivation on deposited reference machines (category "maschinen").
     # Best effort — if the knowledge base / Ollama embeddings are unavailable, derive
     # still works without context.
@@ -700,7 +701,7 @@ def derive(description: str, timeout: int = 180) -> dict:
     except Exception:
         context = ""
     body = json.dumps({
-        "model": DEFAULT_MODEL,
+        "model": ziel_modell,
         "messages": [{"role": "user", "content": _prompt(description, context)}],
         "stream": False,
         "think": False,           # s. ema_report.call_ollama
@@ -723,6 +724,6 @@ def derive(description: str, timeout: int = 180) -> dict:
     return {
         "params":      _validate(raw if isinstance(raw, dict) else {}),
         "begruendung": str(why or ""),
-        "model":       DEFAULT_MODEL,
+        "model":       ziel_modell,
         "rag_used":    bool(context),
     }

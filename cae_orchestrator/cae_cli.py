@@ -4075,6 +4075,50 @@ def cmd_bericht(args) -> int:
               if args.json else text)
         return 0 if (berichte or eigene or studien) else 1
 
+    if art in ("standard", "agentisch"):
+        rj = os.path.join(pdir, "results.json")
+        if not os.path.exists(rj):
+            return _die("Kein results.json — in diesem Projekt lief noch keine "
+                        "Rechnung.", EXIT_REMOTE)
+        import ema_report
+        ziel_modell = args.modell or ema_report.DEFAULT_MODEL
+        if art == "standard":
+            r = ema_report.generate_report(pdir, model=ziel_modell, progress_cb=melde)
+            if args.json:
+                print(json.dumps({"pdf": r["pdf"], "md": r["md"], "model": r["model"]},
+                                 ensure_ascii=False, indent=1))
+            else:
+                print(f"PDF: {r['pdf']}  (Modell: {r['model']})")
+            return 0
+        r = ema_report.generate_report_agentic(
+            pdir,
+            model=ziel_modell,
+            expert_model=args.experten_modell,
+            progress_cb=melde,
+            panel_keys=args.experten or None,
+            synthese=(False if args.ohne_synthese else None),
+            qs=(False if args.ohne_qs else None),
+            qs_model=args.qs_modell,
+            resume=bool(args.fortsetzen),
+        )
+        eout = r.get("expert_outputs") or {}
+        avg = eout.get("__durchschnitt__")
+        qs_v = (eout.get("__qs__") or {}).get("verdict") if isinstance(eout.get("__qs__"), dict) else None
+        if args.json:
+            print(json.dumps({"pdf": r["pdf"], "md": r["md"], "model": r["model"],
+                              "expert_model": r.get("expert_model"),
+                              "expert_avg": avg, "qs_verdict": qs_v},
+                             ensure_ascii=False, indent=1))
+        else:
+            zusatz = []
+            if avg is not None:
+                zusatz.append(f"Gremium Ø {str(avg).replace('.', ',')}/10")
+            if qs_v:
+                zusatz.append(f"QS: {qs_v}")
+            print(f"PDF: {r['pdf']}  (Modell: {r['model']}"
+                  + (f", {', '.join(zusatz)}" if zusatz else "") + ")")
+        return 0
+
     if art == "studie":
         wurzel = PS.studien_wurzel(pdir)
         kennung = args.kennung
@@ -5505,15 +5549,16 @@ def build_parser() -> argparse.ArgumentParser:
     s.set_defaults(fn=cmd_studie)
 
     s = sub.add_parser("bericht",
-                       help="Berichte nachsehen und erzeugen (Studie, Reihe, "
-                            "Elmer, eigener Bericht mit Bausteinen)")
+                       help="Berichte nachsehen und erzeugen (Standard, Experten-Gremium, "
+                            "Studie, Reihe, Elmer, eigener Bericht)")
     _basis(s)
     s.add_argument("--projekt",
                    help="Projektkennung ('last' = juengstes). Ohne Projekt gibt "
                         "es weder die Zahlen noch einen Ort fuer das PDF.")
     s.add_argument("--art", default="liste",
-                   choices=("liste", "studie", "reihe", "elmer", "eigen"),
-                   help="liste = was da ist; studie/reihe/elmer = PDF erzeugen; "
+                   choices=("liste", "standard", "agentisch", "studie", "reihe", "elmer", "eigen"),
+                   help="liste = was da ist; standard/agentisch = Auslegungsbericht "
+                        "(Standard / Experten-Gremium + QS); studie/reihe/elmer = PDF; "
                         "eigen = selbst geschriebener Bericht (PDF + HTML)")
     s.add_argument("--kennung", default="",
                    help="welche Studie bzw. welcher Bericht (bei --art reihe "
@@ -5524,9 +5569,22 @@ def build_parser() -> argparse.ArgumentParser:
                    help="bei --art eigen und neuem Bericht: gerechnete "
                         "Abschnitte einsetzen, durch Komma getrennt "
                         "(steckbrief,getriebe,elmer,studien,sicherheit)")
-    s.add_argument("--modell", default=None, help="LLM fuer die Prosa")
+    s.add_argument("--modell", default=None,
+                   help="LLM fuer die Prosa (Vorgabe: CAE_LLM_MODEL / DEFAULT_MODEL)")
+    s.add_argument("--experten-modell", default=None,
+                   help="eigenes Modell fuer das Experten-Gremium (bei --art agentisch)")
+    s.add_argument("--experten", default="",
+                   help="Panel-Auswahl/-Reihenfolge als Kommaliste, z. B. temperatur,festigkeit")
+    s.add_argument("--ohne-synthese", action="store_true",
+                   help="Gremiumsvorsitz (Synthese) bei --art agentisch auslassen")
+    s.add_argument("--ohne-qs", action="store_true",
+                   help="QS-Pruefung bei --art agentisch auslassen")
+    s.add_argument("--qs-modell", default=None,
+                   help="eigenes Modell fuer den QS-Pruefer (bei --art agentisch)")
+    s.add_argument("--fortsetzen", action="store_true",
+                   help="vorhandene Experten-Zwischenstaende (expert_outputs.json) fortsetzen")
     _add_ablage(s)
-    _add_globals(s, json_hilfe="Liste als JSON (nur bei --art liste)")
+    _add_globals(s, json_hilfe="Ausgabe als JSON")
     s.set_defaults(fn=cmd_bericht)
 
     s = sub.add_parser("zielwert",

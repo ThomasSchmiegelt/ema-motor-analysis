@@ -266,7 +266,7 @@ def chat_results(message: str, history, results: dict, meta: dict | None = None,
             "ungedeckt": deckung_pruefen(antwort, material)}
 
 
-def chat_compare(message: str, history, variants: list) -> str:
+def chat_compare(message: str, history, variants: list, model: str = DEFAULT_MODEL) -> str:
     """Q&A about a multi-variant comparison."""
     import ema_report as R
     rows = []
@@ -295,7 +295,7 @@ def chat_compare(message: str, history, variants: list) -> str:
         "welche Parameter-Unterschiede welche Kennwert-Unterschiede bewirken. Erfinde keine "
         "Werte; was nicht in den Daten steht, benennst du als unbekannt."
     )
-    return _ollama_chat(_conversation(system, history, message))
+    return _ollama_chat(_conversation(system, history, message), model=model)
 
 
 # ═══════════════════════════════════════════════════════════════════════════

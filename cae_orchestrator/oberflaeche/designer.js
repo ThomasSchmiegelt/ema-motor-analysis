@@ -548,7 +548,8 @@ async function dsnAiGenerate() {
   btn.disabled = true; st.style.color = '#9aa'; st.textContent = '⏳ KI entwirft…';
   try {
     const r = await fetch('/design_ai_ranged', { method: 'POST', headers: {'Content-Type':'application/json'},
-      body: JSON.stringify({ brief, ranges, n }) });
+      body: JSON.stringify({ brief, ranges, n,
+        model: (typeof getActiveLlmModel === 'function' ? getActiveLlmModel() : undefined) }) });
     if (!r.ok) { const e = await r.json(); st.style.color = '#e57'; st.textContent = '❌ ' + (e.error||'Start fehlgeschlagen'); btn.disabled = false; return; }
   } catch (e) { st.style.color = '#e57'; st.textContent = '❌ Server nicht erreichbar'; btn.disabled = false; return; }
   const poll = setInterval(async () => {

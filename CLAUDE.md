@@ -173,10 +173,11 @@ Two things that are easy to get wrong when touching this:
 - **PI sorts sessions by cwd**, so `start_agent.sh` always `exec`s from the repo root —
   otherwise `--continue` would reach into another directory's sessions, and PI would find
   neither `AGENTS.md` nor `.agents/skills/`.
-- **The model and its context length come from `ema_report`** (`DEFAULT_MODEL`,
-  `DEFAULT_NUM_CTX`), not from `start_agent.sh`. The script only pins which model PI
-  itself talks to; both default to `qwen3.8:27b-mtp-q4_K_M-ctx100k` / 100000 (since 27.11.2026, before `qwen-gross:latest` / 98304) and are overridable via
-  `CAE_LLM_MODEL` / `CAE_LLM_NUM_CTX`.
+- **The model and its context/output length come from `ema_report`** (`DEFAULT_MODEL`,
+  `DEFAULT_NUM_CTX`, `DEFAULT_NUM_PREDICT`), not from `start_agent.sh`. The scripts pin
+  the known local 100k models (`muse-glimmer-1.5:ctx100k` 100k/100k as default since
+  28.12.2026, `qwen4:ctx100k` 100k/65k, `qwen3.8:27b-mtp-q4_K_M-ctx100k` 100k/65k); all
+  overridable via `CAE_LLM_MODEL` / `CAE_LLM_NUM_CTX` / `CAE_LLM_NUM_PREDICT` or `--modell`.
 
 ## How the pieces interact
 

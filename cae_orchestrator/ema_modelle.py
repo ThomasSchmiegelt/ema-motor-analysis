@@ -53,6 +53,20 @@ import urllib.request
 PI_MODELLE = os.path.expanduser("~/.pi/agent/models.json")
 OLLAMA_URL = "http://localhost:11434"
 
+# Bevorzugte lokale Arbeitsmodelle (Reihenfolge fuer Auswahlmenues, Vergleich
+# und Startskripte): Standard zuerst, direkt danach weitere freigegebene
+# 100k-Modelle.
+BEVORZUGT: tuple[str, ...] = (
+    "muse-glimmer-1.5:ctx100k",
+    "qwen4:ctx100k",
+    "qwen3.8:27b-mtp-q4_K_M-ctx100k",
+)
+
+# Reine Embedding- oder Kleinst-/Rollen-Modelle, die in Bericht-Auswahlmenues
+# nicht als Berichts-LLM angeboten werden sollen.
+_KEIN_ARBEITSMODELL = ("embed", "bge-m3", "-actor:", "stiefmutter")
+_MIN_LOKAL_ARBEIT_GB = 2.0
+
 # Anbieter, die sich ohne Handarbeit eintragen lassen. Der Schluessel kommt vom
 # Menschen; alles andere steht hier, damit niemand eine Basisadresse raten muss.
 # ``api`` ist PIs eigenes Vokabular (dieselbe Datei, dieselben Werte).
@@ -293,10 +307,11 @@ def katalog(pfad: str = "", url: str = OLLAMA_URL,
     if grund:
         return {"ok": False, "modelle": [], "grund": grund, "anbieter": []}
 
-    vorhanden, ollama_grund = (set(), "")
+    vorhanden, groessen, ollama_grund = (set(), {}, "")
     if pruefe_ollama:
         da, ollama_grund = installiert(url)
         vorhanden = {m["id"] for m in da}
+        groessen = {m["id"]: m.get("groesse_gb") for m in da}
 
     aus, anbieter = [], []
     for name, p in (d.get("providers") or {}).items():
@@ -310,19 +325,22 @@ def katalog(pfad: str = "", url: str = OLLAMA_URL,
             kosten = m.get("cost") or {}
             # „da" laesst sich nur fuer das lokale Ollama pruefen; bei einer API
             # hiesse das eine Anfrage samt Schluessel je Maskenaufruf.
+            mid = m.get("id", "")
             if lokal and name == "ollama" and pruefe_ollama and not ollama_grund:
-                da_ = m.get("id") in vorhanden
+                da_ = mid in vorhanden
             else:
                 da_ = True
             aus.append({
                 "anbieter": name,
-                "modell": m.get("id", ""),
-                "name": m.get("name") or m.get("id", ""),
+                "modell": mid,
+                "name": m.get("name") or mid,
                 "lokal": lokal,
                 "basis": p.get("baseUrl", ""),
                 "schluessel": bool(p.get("apiKey")),
                 "kostet": bool(kosten.get("input") or kosten.get("output")),
                 "kontext": m.get("contextWindow"),
+                "max_tokens": m.get("maxTokens"),
+                "groesse_gb": groessen.get(mid),
                 "da": da_,
             })
     if not aus:
@@ -330,18 +348,62 @@ def katalog(pfad: str = "", url: str = OLLAMA_URL,
                 "grund": f"in {os.path.basename(pfad)} steht kein Modell"}
     # Erst die lokalen, und Fehlendes ganz nach unten: wer ein API-Modell will,
     # soll es ausdruecklich waehlen statt es versehentlich zu treffen.
-    # Das Vorgabemodell (das grosse, ``ema_report.DEFAULT_MODEL``) steht ZUOBERST und
-    # ist als ``standard`` markiert: vorher stand dort alphabetisch ein Rollenspiel-Modell.
+    # Das Vorgabemodell (``ema_report.DEFAULT_MODEL``) steht ZUOBERST und ist als
+    # ``standard`` markiert; direkt danach folgen die uebrigen bevorzugten
+    # 100k-Arbeitsmodelle (``BEVORZUGT``).
     try:
         from ema_report import DEFAULT_MODEL as _std
     except Exception:                                             # noqa: BLE001
         _std = ""
+    rang = {mid: i for i, mid in enumerate(BEVORZUGT)}
     for m in aus:
         m["standard"] = (m["modell"] == _std)
-    aus.sort(key=lambda m: (not m["da"], not m["standard"], not m["lokal"], m["anbieter"],
-                            m["modell"]))
+        m["bevorzugt"] = (m["modell"] in rang)
+    aus.sort(key=lambda m: (not m["da"], not m["standard"], not m["lokal"],
+                            rang.get(m["modell"], len(rang)),
+                            m["anbieter"], m["modell"]))
     return {"ok": True, "modelle": aus, "anbieter": anbieter,
             "grund": "", "ollama_grund": ollama_grund}
+
+
+def arbeitsmodelle(pfad: str = "", url: str = OLLAMA_URL,
+                   pruefe_ollama: bool = True) -> list[dict]:
+    """Vorhandene Modelle fuer Berichte/Experten/Chat (ohne Embeddings, Actor- & Mini-Modelle)."""
+    k = katalog(pfad, url=url, pruefe_ollama=pruefe_ollama)
+    aus = []
+    for m in k.get("modelle") or []:
+        if not m.get("da", True):
+            continue
+        mid = (m.get("modell") or "").lower()
+        if any(tok in mid for tok in _KEIN_ARBEITSMODELL):
+            continue
+        gb = m.get("groesse_gb")
+        if m.get("lokal") and gb is not None and gb < _MIN_LOKAL_ARBEIT_GB:
+            continue
+        aus.append(m)
+    return aus
+
+
+def verwaiste_entfernen(pfad: str = "", url: str = OLLAMA_URL,
+                        trocken: bool = True) -> dict:
+    """Nicht mehr in Ollama installierte Ollama-Eintraege auflisten oder (bei trocken=False) entfernen."""
+    pfad = pfad or PI_MODELLE
+    da, grund = installiert(url)
+    if grund:
+        return {"ok": False, "grund": grund, "entfernt": []}
+    d, grund = _lies(pfad)
+    if grund:
+        return {"ok": False, "grund": grund, "entfernt": []}
+    prov = (d.get("providers") or {}).get("ollama") or {}
+    alt = prov.get("models") or []
+    vorhanden = {m["id"] for m in da}
+    entfernt = sorted(m.get("id", "") for m in alt if m.get("id") not in vorhanden)
+    if entfernt and not trocken:
+        prov["models"] = [m for m in alt if m.get("id") in vorhanden]
+        s = _schreibe(pfad, d)
+        if s:
+            return {"ok": False, "grund": s, "entfernt": []}
+    return {"ok": True, "grund": "", "trocken": trocken, "entfernt": entfernt}
 
 
 def anbieter_fuer(modell: str, pfad: str = "") -> str:

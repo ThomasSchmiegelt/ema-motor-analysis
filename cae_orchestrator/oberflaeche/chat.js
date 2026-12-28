@@ -149,6 +149,7 @@ async function sendChat() {
       // und wer in einem zweiten Reiter umschaltete, verschob den Gegenstand des
       // Gesprächs unter der Hand.
       body: JSON.stringify({ message: msg, history: _chatHistory.slice(0, -2), scope, ids,
+                             model: (typeof getActiveLlmModel === 'function' ? getActiveLlmModel() : undefined),
                              project_id: (_activeProject && _activeProject.id) || undefined })
     }).then(x => x.json());
     _chatHistory.pop();

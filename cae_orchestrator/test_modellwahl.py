@@ -89,7 +89,9 @@ with tempfile.TemporaryDirectory() as tmp:
         json.dump(GESTELLT, f)
 
     print("\n2. Die Liste kommt aus PIs Datei")
-    r = A.modelle(pfad)
+    # Offline-deterministisch: pruefe=False (oder Mock), sonst haengt der Test
+    # davon ab, ob 'qwen-gross:latest' gerade lokal in Ollama installiert ist.
+    r = A.modelle(pfad, pruefe=False)
     pruefe(r["ok"] and len(r["modelle"]) == 4,
            f"vier Modelle aus vier Anbietern gelesen ({len(r['modelle'])})")
     nach = {m["modell"]: m for m in r["modelle"]}

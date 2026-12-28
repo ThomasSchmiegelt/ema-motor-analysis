@@ -4,6 +4,7 @@
 # denselben Skill — ./.agents/skills/cae-orchestrator/SKILL.md.
 #
 #   ./start_hermes.sh                     interaktive Sitzung
+#   ./start_hermes.sh --modell <name>     Modell waehlen (z. B. muse-glimmer-1.5:ctx100k, qwen4:ctx100k)
 #   ./start_hermes.sh -z "Wie viele …"    eine Frage, dann Ende
 #   ./start_hermes.sh --nur-pruefen       nur der Nachweis, dass nichts nach draussen geht
 #   ./start_hermes.sh --kein-browser      Server ohne Browserfenster starten
@@ -29,13 +30,20 @@
 # Konfiguration steht UND ob ein echter Aufruf wirklich nur :11434 anspricht.
 set -euo pipefail
 
-MODEL="qwen-gross:latest"
-MODEL_ID="e12191d1240c"          # aus `ollama list` — pinnt das Modell, nicht nur den Namen
-# 02.09.2026 nachgezogen: qwen-gross wurde auf qwen3.8:27b-mtp-q4_K_M neu gebaut
-# (identische Blobs, nur num_ctx 65536 ergaenzt). Der Wechsel ist geprueft und
-# gewollt: MTP-Spekulativdekodierung, warm gemessen 93,1 statt 86,7 tok/s bei
-# 65536 Kontext, und jetzt 100 % GPU statt 94 %. Vorher: 6b9d840acbf5.
-# 30.10.2026: num_ctx 98304 (gemessen 22,6 GB von 24 GB bei 100k, 21,8 bei 80k); Vorher: 1bb3a46c5021 (= qwen-gross:ctx64k).
+MODEL="${CAE_LLM_MODEL:-muse-glimmer-1.5:ctx100k}"
+# Gepruefte lokale 100k-Arbeitsmodelle — auf ihre Ollama-ID festgenagelt
+# (identisch zu start_agent.sh).
+bekannte_modell_id() {
+    case "$1" in
+        muse-glimmer-1.5:ctx100k)       echo "ee32382eb3a9" ;;  # 100k in / 100k out
+        qwen4:ctx100k)                  echo "63edb10ce28c" ;;  # 100k in / 65k out
+        qwen3.8:27b-mtp-q4_K_M-ctx100k) echo "817ccc7628e5" ;;  # 100k in / 65k out
+        *)                              echo "" ;;
+    esac
+}
+# 02.09.2026 nachgezogen: qwen-gross wurde auf qwen3.8:27b-mtp-q4_K_M neu gebaut.
+# 28.12.2026: Vorgabe auf muse-glimmer-1.5:ctx100k (100k in / 100k out) vereinheitlicht;
+# qwen4:ctx100k und qwen3.8:27b-mtp-q4_K_M-ctx100k per --modell waehlbar.
 PORT=5000
 OLLAMA_URL="http://localhost:11434"
 OLLAMA_HOSTPORT="127.0.0.1:11434"
@@ -47,9 +55,10 @@ LOG="${TMPDIR:-/tmp}/cae_server_$USER.log"
 export PATH="$HOME/.local/bin:$PATH"   # hermes liegt hier (Installation ohne sudo)
 
 NEU_PROJEKT=0; NEU_NAME=""; BROWSER=1; NUR_SERVER=0; NUR_PRUEFEN=0; NUR_VORB=0; PROJEKT=""; OHNE_PROJEKT=0
-SITZUNGSWAHL=""; ARGS=(); erwarte_projekt=""
+SITZUNGSWAHL=""; ARGS=(); erwarte_projekt=""; erwarte_modell=""
 for a in "$@"; do
     if [ -n "$erwarte_projekt" ]; then PROJEKT="$a"; erwarte_projekt=""; continue; fi
+    if [ -n "$erwarte_modell" ]; then MODEL="$a"; erwarte_modell=""; continue; fi
     case "$a" in
         --kein-browser) BROWSER=0 ;;
         --nur-server)   NUR_SERVER=1 ;;
@@ -60,12 +69,15 @@ for a in "$@"; do
         --neu-projekt)  NEU_PROJEKT=1 ;;
         --neu-projekt=*) NEU_PROJEKT=1; NEU_NAME="${a#--neu-projekt=}" ;;
         --projekt=*)    PROJEKT="${a#--projekt=}" ;;
+        --modell)       erwarte_modell=1 ;;
+        --modell=*)     MODEL="${a#--modell=}" ;;
         --neu)          SITZUNGSWAHL="neu" ;;
         --weiter)       SITZUNGSWAHL="weiter" ;;
         *)              ARGS+=("$a") ;;
     esac
 done
 [ -n "$erwarte_projekt" ] && { echo "FEHLER: --projekt braucht eine Kennung" >&2; exit 1; }
+[ -n "$erwarte_modell" ]  && { echo "FEHLER: --modell braucht einen Namen" >&2; exit 1; }
 
 PROJEKTE="$HOME/cae_projekte"
 
@@ -82,11 +94,14 @@ ok "Ollama: $OLLAMA_URL"
 # Wie bei PI: der Name allein genuegt nicht, ein `ollama pull` unter gleichem Namen
 # tauscht die Gewichte still aus.
 line="$(ollama list 2>/dev/null | awk -v m="$MODEL" '$1 == m {print; exit}')" || true
-[ -n "$line" ] || die "Modell '$MODEL' nicht in Ollama."
+[ -n "$line" ] || die "Modell '$MODEL' nicht in Ollama. Vorhandene: $(ollama list | awk 'NR>1{print $1}' | paste -sd' ')"
 have="$(awk '{print $2}' <<<"$line")"
-[ "$have" = "$MODEL_ID" ] || die "Modell '$MODEL' hat die ID $have, erwartet war $MODEL_ID.
-       Entweder wurde es neu geladen, oder MODEL_ID in diesem Skript ist veraltet."
-ok "Modell: $MODEL ($MODEL_ID)"
+erwartet="$(bekannte_modell_id "$MODEL")"
+if [ -n "$erwartet" ] && [ "$have" != "$erwartet" ]; then
+    die "Modell '$MODEL' hat die ID $have, erwartet war $erwartet.
+       Entweder wurde es neu geladen, oder bekannte_modell_id() in diesem Skript ist veraltet."
+fi
+ok "Modell: $MODEL ($have${erwartet:+, gepinnt})"
 
 command -v hermes >/dev/null || die "hermes nicht gefunden. Einrichtung: .agents/README.md"
 
@@ -174,6 +189,7 @@ else
     fi
     echo "Starte Orchestrator (Log: $LOG) …"
     [ "$BROWSER" -eq 0 ] && export CAE_NO_BROWSER=1
+    export CAE_LLM_MODEL="$MODEL"
     # setsid --fork wie in start_agent.sh: sonst bleibt der Server ein Kind dieses
     # Skripts und `./start_hermes.sh | tee` haengt fuer immer.
     ( cd "$ORCH" && setsid --fork nohup ./start.sh >"$LOG" 2>&1 </dev/null & )

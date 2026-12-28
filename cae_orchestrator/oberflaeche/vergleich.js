@@ -92,29 +92,58 @@ async function makeComparisonReport(agentic = false) {
   const ids = [...document.querySelectorAll('.cmp-checkbox:checked')].map(cb => cb.value);
   if (ids.length < 2) { alert('Mindestens 2 Projekte für einen Vergleichsbericht wählen'); return; }
   const btn = document.getElementById(agentic ? 'btn_cmp_report_ag' : 'btn_cmp_report');
+  const btnAbort = document.getElementById('btn_cmp_report_abort');
   const st  = document.getElementById('cmp-report-status');
   btn.disabled = true;
-  st.textContent = agentic ? '⏳ 6 Experten analysieren die Varianten…' : '⏳ Bericht wird erzeugt…';
+  st.textContent = agentic ? '⏳ Experten-Gremium analysiert die Varianten…' : '⏳ Bericht wird erzeugt…';
   try {
-    const model = (document.getElementById('cmp_model') || {}).value || 'qwen3.8:27b-mtp-q4_K_M-ctx100k';
+    const fallback = (typeof getActiveLlmModel === 'function' ? getActiveLlmModel() : null)
+      || (window._llmCatalog && window._llmCatalog.default_model) || 'muse-glimmer-1.5:ctx100k';
+    const model = (document.getElementById('cmp_model') || {}).value || fallback;
+    const reqBody = { ids, agentic, model };
+    if (agentic) {
+      const selExp   = document.getElementById('cmp_expert_model');
+      const selQs    = document.getElementById('cmp_qs_model');
+      const chkSynth = document.getElementById('cmp_synthese');
+      const chkQs    = document.getElementById('cmp_qs');
+      if (selExp && selExp.value) reqBody.expert_model = selExp.value;
+      if (selQs && selQs.value)   reqBody.qs_model     = selQs.value;
+      if (chkSynth) reqBody.synthese = !!chkSynth.checked;
+      if (chkQs)    reqBody.qs       = !!chkQs.checked;
+    }
     const r = await fetch('/compare/report', { method: 'POST',
       headers: {'Content-Type': 'application/json'},
-      body: JSON.stringify({ ids, agentic, model }) }).then(x => x.json());
+      body: JSON.stringify(reqBody) }).then(x => x.json());
     if (r.error) { st.textContent = '❌ ' + r.error; btn.disabled = false; return; }
+    if (btnAbort) btnAbort.style.display = 'inline-block';
     const poll = setInterval(async () => {
       const s = await fetch('/report/status').then(x => x.json());
       st.textContent = `⏳ ${s.progress}% — ${(s.log[s.log.length-1] || '').slice(0, 60)}`;
       if (s.status === 'done') {
         clearInterval(poll); btn.disabled = false;
-        st.innerHTML = '✓ fertig — <a href="/compare/report/download" style="color:#0cf">herunterladen</a>';
+        if (btnAbort) btnAbort.style.display = 'none';
+        const extras = [];
+        if (s.expert_avg != null) extras.push('Ø ' + String(s.expert_avg).replace('.', ',') + '/10');
+        if (s.qs_verdict) extras.push('QS: ' + escHtml(s.qs_verdict));
+        const info = extras.length ? ` (${extras.join(' · ')})` : '';
+        st.innerHTML = `✓ fertig${info} — <a href="/compare/report/download" style="color:#0cf">herunterladen</a>`;
+      } else if (s.status === 'aborted') {
+        clearInterval(poll); btn.disabled = false;
+        if (btnAbort) btnAbort.style.display = 'none';
+        st.textContent = '⏹ Vergleichsbericht abgebrochen';
       } else if (s.status === 'error') {
-        clearInterval(poll); btn.disabled = false; st.textContent = '❌ Fehler bei der Berichterzeugung';
+        clearInterval(poll); btn.disabled = false;
+        if (btnAbort) btnAbort.style.display = 'none';
+        st.textContent = '❌ Fehler bei der Berichterzeugung';
       }
     }, 1500);
-  } catch (e) { st.textContent = '❌ ' + e.message; btn.disabled = false; }
+  } catch (e) {
+    if (btnAbort) btnAbort.style.display = 'none';
+    st.textContent = '❌ ' + e.message; btn.disabled = false;
+  }
 }
 
-// Poll the report status until done/error; resolve with the final status string.
+// Poll the report status until done/error/aborted; resolve with the final status string.
 function _pollReportDone() {
   return new Promise(resolve => {
     const st = document.getElementById('cmp-report-status');
@@ -122,7 +151,9 @@ function _pollReportDone() {
       try {
         const s = await fetch('/report/status').then(x => x.json());
         st.textContent = `⏳ ${s.progress}% — ${(s.log[s.log.length-1] || '').slice(0, 70)}`;
-        if (s.status === 'done' || s.status === 'error') { clearInterval(t); resolve(s.status); }
+        if (s.status === 'done' || s.status === 'error' || s.status === 'aborted') {
+          clearInterval(t); resolve(s.status);
+        }
       } catch (e) { /* keep polling */ }
     }, 1500);
   });
@@ -134,7 +165,12 @@ function _pollReportDone() {
 async function makeComparisonReportTriple() {
   const ids = [...document.querySelectorAll('.cmp-checkbox:checked')].map(cb => cb.value);
   if (ids.length < 2) { alert('Mindestens 2 Projekte wählen'); return; }
-  const models = ['qwen3.8:27b-mtp-q4_K_M-ctx100k', 'ministral-3:14b', 'gemma4:26b'];
+  if (typeof loadLlmModels === 'function') await loadLlmModels();
+  const kat = (window._llmCatalog && window._llmCatalog.modelle) || [];
+  const lokal = kat.filter(m => m.lokal && m.da !== false).map(m => m.modell).slice(0, 3);
+  const models = lokal.length
+    ? lokal
+    : ['muse-glimmer-1.5:ctx100k', 'qwen4:ctx100k', 'qwen3.8:27b-mtp-q4_K_M-ctx100k'];
   const btn = document.getElementById('btn_cmp_report_triple');
   const st  = document.getElementById('cmp-report-status');
   const box = document.getElementById('cmp-triple-links');
@@ -142,7 +178,7 @@ async function makeComparisonReportTriple() {
   const stamp = new Date().toISOString().slice(0, 16).replace(/[:T]/g, '');
   for (let i = 0; i < models.length; i++) {
     const m = models[i];
-    st.textContent = `⏳ (${i + 1}/3) ${m} startet…`;
+    st.textContent = `⏳ (${i + 1}/${models.length}) ${m} startet…`;
     try {
       const r = await fetch('/compare/report', { method: 'POST',
         headers: {'Content-Type': 'application/json'},

@@ -77,14 +77,23 @@ def _anbieter_von(modell: str) -> dict:
             if a["name"] == name:
                 roh = _kat._lies(_kat.PI_MODELLE)[0] or {}
                 p = (roh.get("providers") or {}).get(name) or {}
+                max_tok = None
+                for m in (p.get("models") or []):
+                    if m.get("id") == modell and m.get("maxTokens"):
+                        try:
+                            max_tok = int(m["maxTokens"])
+                        except (TypeError, ValueError):
+                            max_tok = None
+                        break
                 return {"name": name, "baseUrl": p.get("baseUrl", ""),
                         "api": p.get("api", "openai-completions"),
                         "apiKey": p.get("apiKey", ""),
+                        "maxTokens": max_tok,
                         "lokal": _kat.ist_lokal(p.get("baseUrl", ""))}
     except Exception:
         pass
     return {"name": "ollama", "baseUrl": OLLAMA_URL, "api": "ollama",
-            "apiKey": "", "lokal": True}
+            "apiKey": "", "maxTokens": None, "lokal": True}
 
 
 def _hole(url: str, rumpf: bytes, kopf: dict, timeout: float) -> dict:
@@ -105,7 +114,14 @@ def _hole(url: str, rumpf: bytes, kopf: dict, timeout: float) -> dict:
 
 # ── Uebersetzung: Ollama-Rumpf → fremde API ──────────────────────────────────
 
-def _nach_openai(anfrage: dict, art: str) -> dict:
+def _cap_max_tokens(wert: int, grenze: int | None) -> int:
+    """Deckelt max_tokens fuer fremde APIs auf das im Katalog hinterlegte Limit."""
+    if grenze and grenze > 0:
+        return min(wert, grenze)
+    return wert
+
+
+def _nach_openai(anfrage: dict, art: str, max_tokens_limit: int | None = None) -> dict:
     """Ollama-Rumpf → OpenAI-``/chat/completions``."""
     opt = anfrage.get("options") or {}
     aus = {"model": anfrage.get("model"), "stream": False}
@@ -116,15 +132,16 @@ def _nach_openai(anfrage: dict, art: str) -> dict:
         aus["messages"] = anfrage.get("messages") or []
     if "temperature" in opt:
         aus["temperature"] = opt["temperature"]
-    for k_o, k_n in (("top_p", "top_p"), ("num_predict", "max_tokens")):
-        if k_o in opt:
-            aus[k_n] = opt[k_o]
+    if "top_p" in opt:
+        aus["top_p"] = opt["top_p"]
+    if "num_predict" in opt:
+        aus["max_tokens"] = _cap_max_tokens(int(opt["num_predict"]), max_tokens_limit)
     if anfrage.get("format") == "json":
         aus["response_format"] = {"type": "json_object"}
     return aus
 
 
-def _nach_anthropic(anfrage: dict, art: str) -> dict:
+def _nach_anthropic(anfrage: dict, art: str, max_tokens_limit: int | None = None) -> dict:
     """Ollama-Rumpf → Anthropic-``/messages``.
 
     Zwei Dinge sind dort anders und nicht optional: die Systemrolle steht
@@ -143,7 +160,7 @@ def _nach_anthropic(anfrage: dict, art: str) -> dict:
                  for m in roh if m.get("role") in ("user", "assistant")]
     aus = {"model": anfrage.get("model"),
            "messages": nachr or [{"role": "user", "content": ""}],
-           "max_tokens": int(opt.get("num_predict") or 16000)}
+           "max_tokens": _cap_max_tokens(int(opt.get("num_predict") or 16000), max_tokens_limit)}
     if system:
         aus["system"] = system
     if "temperature" in opt:
@@ -215,12 +232,12 @@ def senden(anfrage: dict, art: str = "chat", base_url: str = "",
         url = basis + "/messages"
         kopf = {"Content-Type": "application/json", "x-api-key": a["apiKey"],
                 "anthropic-version": "2023-06-01"}
-        rumpf = _nach_anthropic(anfrage, art)
+        rumpf = _nach_anthropic(anfrage, art, max_tokens_limit=a.get("maxTokens"))
     else:                                          # openai-completions & Verwandte
         url = basis + "/chat/completions"
         kopf = {"Content-Type": "application/json",
                 "Authorization": f"Bearer {a['apiKey']}"}
-        rumpf = _nach_openai(anfrage, art)
+        rumpf = _nach_openai(anfrage, art, max_tokens_limit=a.get("maxTokens"))
 
     letzte_info = {"anbieter": a["name"], "lokal": False, "api": a["api"],
                    "modell": modell, "verloren": verloren}

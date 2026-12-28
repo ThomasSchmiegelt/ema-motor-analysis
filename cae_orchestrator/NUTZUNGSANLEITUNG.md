@@ -102,7 +102,29 @@ verfügbar (kontextbezogen zum gerade geladenen Projekt).
 | Modus | Beschreibung |
 |---|---|
 | **Standard** | Ein LLM-Aufruf erzeugt den gesamten Bericht |
-| **Agentisch (6-Experten)** | Sechs Experten-Agenten schreiben parallel Teilkapitel (EM, Thermik, Struktur, Fahrzyklus, Bewertung, Empfehlung) |
+| **Agentisch (Experten-Gremium)** | Die Fachexperten (EM-Feld, Kennlinien, Luftspalt, 3D-FEM, Festigkeit, Thermik, Kühlung, Fahrzyklus — bedingte nur bei vorhandenen Daten) schreiben nacheinander ihr Teilkapitel; jeder schließt mit einer **Gesamtwertung 0–10**, und ein **Gremiumsvorsitz** fasst alle Befunde zu Gesamtbewertung, Top-Risiken und Top-Empfehlungen zusammen (Durchschnittswert wird in Python gerechnet, nicht vom LLM) |
+
+**Standardmodelle (100k Kontext):** Vorgabe ist **`muse-glimmer-1.5:ctx100k`** (100k Input / 100k Output); **`qwen4:ctx100k`** (100k / 65k) und **`qwen3.8:27b-mtp-q4_K_M-ctx100k`** (100k / 65k) stehen direkt in allen Auswahlmenüs (Tab ① Projekt, Vergleich, Agenten-Startmaske), in `./start_agent.sh --modell …`, `./start_hermes.sh --modell …` und in `cae_cli.py bericht` bereit. Alle Browser-Dropdowns lesen aus derselben Quelle (`GET /llm/modelle` ← `~/.pi/agent/models.json` + Ollama).
+
+**Einheitliche Steuerung (Browser-UI, CLI, HTTP-API oder Umgebungsvariablen):**
+
+- **Browser:** In der Kopfzeile wählt der **globale LLM-Schalter** das aktive Modell für alle KI-Funktionen (Berichte, Vergleich, Chat, Text→EMA, KI-Entwurf, Studienberichte; persistent im Browser gespeichert). Auf Tab ① Projekt und im Vergleichsreiter lassen sich unter *„⚙ Gremium- & QS-Optionen“* Experten-Modell, QS-Modell, Synthese, QS-Prüfung und **Resume** (gespeicherte Zwischenstände aus `expert_outputs.json` fortsetzen) steuern; laufende Berichte sind über **⏹ Abbrechen** (`POST /report/abort`) abbrechbar. Nach Abschluss erscheinen Gremiums-Ø und QS-Prüfverdict im Status (`GET /report/status`), auf der Bericht-Karte und als farbiges Badge in der Projektgalerie (`project.json → report_qs`).
+- **CLI:** `python3 cae_cli.py bericht --projekt <id> --art standard|agentisch [--modell …] [--experten-modell …] [--experten temperatur,festigkeit] [--ohne-synthese] [--ohne-qs] [--qs-modell …] [--fortsetzen]`
+- **Umgebungsvariablen (optional, gelten einheitlich für Server, CLI und Python-API):**
+
+| Variable | Wirkung |
+|---|---|
+| `CAE_LLM_MODEL` | Standardmodell (Vorgabe: `muse-glimmer-1.5:ctx100k`, z. B. `qwen4:ctx100k`) |
+| `CAE_LLM_NUM_CTX` / `CAE_LLM_NUM_PREDICT` | Kontext- und Ausgabelänge in Token (Vorgabe: `100000` / `100000`) |
+| `CAE_EXPERT_MODEL` | Standardmodell für das Experten-Gremium (sonst Berichtsmodell) |
+| `CAE_EXPERT_KEYS` | Panel auswählen und Reihenfolge setzen, z. B. `temperatur,festigkeit` (unbekannte Keys werden ignoriert, Duplikate entfernt) |
+| `CAE_EXPERT_MODEL_<KEY>` | Modell pro Experte, z. B. `CAE_EXPERT_MODEL_TEMPERATUR=qwen4:ctx100k` |
+| `CAE_EXPERT_MODEL_SYNTHESE` | Modell für den Gremiumsvorsitz (Synthese) |
+| `CAE_EXPERT_SYNTHESE=0` | Gremiumsvorsitz (Synthese) abschalten (Alias `CAE_EXPERT_SYNTHES=0`) |
+| `CAE_EXPERT_QS=0` | **QS-Prüfer** (unabhängige Stichprobe Bericht vs. Rohdaten, Befunde A/B/C + Prüfverdict) abschalten |
+| `CAE_EXPERT_MODEL_QS=<modell>` | Modell für den QS-Prüfer (hat Vorrang vor dem Experten-/Basis-Modell) |
+
+- **QS-Prüfer** (Muster: `qs-pruefer` aus `~/hermes/batterie`): nach der Synthese prüft ein separater Aufruf Zahlenaussagen des fertigen Berichts gegen bereinigte `results.json`/`meta.json` (ohne Base64-Bildblobs), stuft Befunde (A = falsch/ohne Grundlage, B = unpräzise, C = Format) und endet mit **Prüfverdict: bestanden / beanstandet / nicht prüfbar**. Der Report bekommt die Sektion *„QS-Prüfung des Berichts“*; im Rückgabe-Dict von `generate_report_agentic` liegt `expert_outputs["__qs__"]` (`text`, `verdict`, `model`) und im Server-Status `/report/status` das Feld `qs_verdict`. Der Prüfer rechnet nichts Neues, er vergleicht nur.
 
 Benötigt Ollama + `pandoc` + `pdflatex`. **Formatierung:** keine Zahlenwerte im
 Fließtext (das LLM ordnet Werte oft falsch zu) — stattdessen umfassende

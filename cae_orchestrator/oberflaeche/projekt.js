@@ -310,15 +310,16 @@ function pjUpdateReportCard(pid, hasResults) {
   btnStd.disabled = btnAgt.disabled = !hasResults;
   // beim Projektwechsel die Knöpfe in den Ausgangszustand zurücksetzen (kein Download-Modus)
   btnStd.textContent = '📄 Bericht (Standard)';
-  btnAgt.textContent = '🧠 6-Experten-Bericht';
+  btnAgt.textContent = '🧠 Experten-Gremium (PDF)';
   btnStd.style.background = '#2c5d8a';
   btnAgt.style.background = '#5a4a7a';
   btnStd.onclick = () => generateReport('standard');
   btnAgt.onclick = () => generateReport('agentic');
+  if (typeof loadLlmModels === 'function') loadLlmModels();
   const box = document.getElementById('report_status'); if (box) box.style.display = 'none';
   const rag = document.getElementById('report_rag');     if (rag) rag.style.display = 'none';
   if (hint) hint.textContent = hasResults
-    ? 'PDF-Bericht für das aktive Projekt (lokales LLM für die Prosa, Kennwerte deterministisch).'
+    ? 'PDF-Bericht für das aktive Projekt (Kennwerte deterministisch, Prosa & Gremium über das gewählte LLM).'
     : 'Erst verfügbar, wenn das aktive Projekt Ergebnisse hat — Geometrie + Analyse laufen lassen.';
 }
 
@@ -350,6 +351,9 @@ async function pjRenderOrg(pid) {
       + 'Herkunft: ' + escHtml(lin.origin || '—');
     const btn = document.getElementById('pj_btn_results');
     if (btn) btn.style.display = (m.status && m.status !== 'neu') ? 'inline-block' : 'none';
+    const rqs = m.report_qs || {};
+    if (typeof _renderQsBadge === 'function')
+      _renderQsBadge(document.getElementById('pj_report_qs_badge'), rqs.verdict || null, rqs.expert_avg);
   } catch (e) {}
 }
 
@@ -510,6 +514,12 @@ function renderGallery() {
     if (p.parent) akteBadges.push(`<span title="aus ${escHtml(p.parent)}" style="background:#3a3a3e;color:#9bd;border-radius:3px;padding:1px 6px;font-size:.66rem">⤴ Vorlage</span>`);
     if (p.links_count) akteBadges.push(`<span title="verknüpfte Vergleichsprojekte" style="background:#3a3a3e;color:#9bd;border-radius:3px;padding:1px 6px;font-size:.66rem">⚖ ${p.links_count}</span>`);
     if (p.evolution_count) akteBadges.push(`<span title="Evolutionsstufen" style="background:#3a3a3e;color:#9bd;border-radius:3px;padding:1px 6px;font-size:.66rem">⟳ ${p.evolution_count}</span>`);
+    if (p.qs_verdict) {
+      const qsCol = { bestanden: '#27632a', beanstandet: '#9a2c2c', 'nicht prüfbar': '#8a6d1d' };
+      const qsIco = { bestanden: '✓', beanstandet: '⚠', 'nicht prüfbar': '○' };
+      const avgTxt = p.expert_avg != null ? ` · Ø ${String(p.expert_avg).replace('.', ',')}/10` : '';
+      akteBadges.push(`<span title="QS-Prüfung des letzten Experten-Berichts" style="background:${qsCol[p.qs_verdict]||'#444'};color:#fff;border-radius:3px;padding:1px 6px;font-size:.66rem;font-weight:600">${qsIco[p.qs_verdict]||''} QS: ${escHtml(p.qs_verdict)}${avgTxt}</span>`);
+    }
     const badges = [...akteBadges,
                     ...[p.has_results ? 'Ergebnisse' : '', p.has_step ? 'STEP' : '',
                     p.has_fcstd ? 'FCStd' : '', p.has_report ? '📄 Bericht' : '']
@@ -574,7 +584,10 @@ async function runText2Ema(){
   out.innerHTML='<span style="color:#888">⏳ LLM leitet Parameter ab…</span>';
   try{
     const r=await fetch('/text2ema',{method:'POST',headers:{'Content-Type':'application/json'},
-      body:JSON.stringify({description:desc})}).then(x=>x.json());
+      body:JSON.stringify({
+        description:desc,
+        model:(typeof getActiveLlmModel==='function'?getActiveLlmModel():undefined)
+      })}).then(x=>x.json());
     if(r.error){ out.innerHTML='<span style="color:#e57">⚠ '+escHtml(r.error)+'</span>'; return; }
     _t2eParams=r.params;
     const rows=Object.entries(r.params).map(([k,v])=>

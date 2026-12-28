@@ -393,7 +393,10 @@ async function makeStudyReport() {
   if (btn) btn.disabled = true;
   if (msg) { msg.style.color = '#9aa'; msg.textContent = '⏳ Bericht wird erstellt (LLM)…'; }
   const r = await fetch('/param_study/report', { method: 'POST',
-    headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({}) }).then(x => x.json());
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      model: (typeof getActiveLlmModel === 'function' ? getActiveLlmModel() : undefined)
+    }) }).then(x => x.json());
   if (r.error) { if (msg) { msg.style.color = '#e57'; msg.textContent = '⚠ ' + r.error; }
     if (btn) btn.disabled = false; return; }
   _pollStudyReport();

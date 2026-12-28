@@ -347,7 +347,10 @@ function switchTab(name) {
   if (name === 'calc' && typeof initParamStudy === 'function') initParamStudy();
   if (name === 'designer' && typeof dsnActivate === 'function')
     requestAnimationFrame(() => requestAnimationFrame(dsnActivate));
-  if (name === 'compare') { refreshComparePicker(); renderVariantList(); refreshVariantSets(); }
+  if (name === 'compare') {
+    if (typeof loadLlmModels === 'function') loadLlmModels();
+    refreshComparePicker(); renderVariantList(); refreshVariantSets();
+  }
   if (name === 'oil') {
     // Gespeicherten Öl-Lauf des aktiven Projekts still anzeigen (wenn nichts läuft/angezeigt wird)
     const ob = document.getElementById('oil_results');
@@ -389,8 +392,98 @@ function switchTab(name) {
   if (history.replaceState) history.replaceState(null, '', '#' + name);
 }
 
+// ── Einheitlicher LLM-Modellkatalog für alle Berichts-, Vergleichs- & Chat-Bereiche ──
+window._llmCatalog = null;
+let _llmLoadPromise = null;
+const _LLM_STORAGE_KEY = 'cae_llm_model';
+
+function getActiveLlmModel() {
+  const g = document.getElementById('global_llm_model');
+  if (g && g.value) return g.value;
+  try {
+    const saved = localStorage.getItem(_LLM_STORAGE_KEY);
+    if (saved) return saved;
+  } catch (e) { /* ignore storage errors */ }
+  return (window._llmCatalog && window._llmCatalog.default_model) || 'muse-glimmer-1.5:ctx100k';
+}
+
+function onGlobalLlmChange(val) {
+  if (!val) return;
+  try { localStorage.setItem(_LLM_STORAGE_KEY, val); } catch (e) { /* ignore */ }
+  for (const id of ['report_model', 'cmp_model']) {
+    const sel = document.getElementById(id);
+    if (sel && [...sel.options].some(o => o.value === val)) sel.value = val;
+  }
+}
+
+function _fmtLlmOption(m) {
+  const icon = m.lokal ? '🏠' : '🌐';
+  const tags = [];
+  if (m.standard) tags.push('Standard');
+  if (m.kontext) {
+    const kIn = Math.round(m.kontext / 1000) + 'k';
+    const kOut = m.max_tokens ? '/' + Math.round(m.max_tokens / 1000) + 'k' : '';
+    tags.push(kIn + kOut);
+  }
+  if (!m.lokal && m.anbieter) tags.push(m.anbieter);
+  return `${icon} ${m.modell}` + (tags.length ? ` (${tags.join(' · ')})` : '');
+}
+
+function _fillLlmSelect(selId, models, defaultModel, allowEmptyLabel, preferredVal) {
+  const sel = document.getElementById(selId);
+  if (!sel || !models || !models.length) return;
+  const prev = preferredVal || sel.value;
+  sel.innerHTML = '';
+  if (allowEmptyLabel) {
+    const opt = document.createElement('option');
+    opt.value = '';
+    opt.textContent = allowEmptyLabel;
+    sel.appendChild(opt);
+  }
+  for (const m of models) {
+    const opt = document.createElement('option');
+    opt.value = m.modell;
+    opt.textContent = _fmtLlmOption(m);
+    sel.appendChild(opt);
+  }
+  if (allowEmptyLabel) {
+    if (prev && models.some(m => m.modell === prev)) sel.value = prev;
+    else sel.value = '';
+  } else {
+    if (prev && models.some(m => m.modell === prev)) sel.value = prev;
+    else if (defaultModel && models.some(m => m.modell === defaultModel)) sel.value = defaultModel;
+  }
+}
+
+async function loadLlmModels(force = false) {
+  if (!force && window._llmCatalog) return window._llmCatalog;
+  if (!force && _llmLoadPromise) return _llmLoadPromise;
+  _llmLoadPromise = fetch('/llm/modelle')
+    .then(r => (r.ok ? r.json() : null))
+    .then(data => {
+      if (!data || !Array.isArray(data.modelle) || !data.modelle.length) return null;
+      window._llmCatalog = data;
+      let saved = '';
+      try { saved = localStorage.getItem(_LLM_STORAGE_KEY) || ''; } catch (e) { saved = ''; }
+      const chosen = (saved && data.modelle.some(m => m.modell === saved))
+        ? saved : data.default_model;
+      _fillLlmSelect('global_llm_model', data.modelle, data.default_model, null, chosen);
+      _fillLlmSelect('report_model', data.modelle, data.default_model, null, chosen);
+      _fillLlmSelect('cmp_model', data.modelle, data.default_model, null, chosen);
+      _fillLlmSelect('report_expert_model', data.modelle, null, '(wie Berichtsmodell / Env)', null);
+      _fillLlmSelect('report_qs_model', data.modelle, null, '(wie Experten-Modell / Env)', null);
+      _fillLlmSelect('cmp_expert_model', data.modelle, null, '(wie Berichtsmodell / Env)', null);
+      _fillLlmSelect('cmp_qs_model', data.modelle, null, '(wie Experten-Modell / Env)', null);
+      return data;
+    })
+    .catch(() => null)
+    .finally(() => { _llmLoadPromise = null; });
+  return _llmLoadPromise;
+}
+
 // Deep-link: open a tab directly via URL hash (e.g. …/#compare). Disabled tabs are ignored.
 window.addEventListener('load', () => {
+  loadLlmModels();
   const h = location.hash.slice(1);
   if (TABS.includes(h)) {
     const btn = document.getElementById('tbtn-' + h);

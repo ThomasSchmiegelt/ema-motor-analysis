@@ -15,10 +15,8 @@ There is **no LLM in the analysis pipeline itself** — it is pure numerical/phy
 code (numpy + external solvers). Ollama is only invoked for report prose, with the
 model from **`ema_report.DEFAULT_MODEL`** — the single source for the whole toolchain
 (`ema_chat`, `ema_text2ema`, `ema_optimize`, `ema_design_ai` and `server.py` import it,
-`ema_experts.EXPERT_MODEL` derives from it). Default `qwen3.8:27b-mtp-q4_K_M-ctx100k` (Qwen3.8 27B MTP
-Q4_K_M, 100k context baked into the Modelfile; until 27.11.2026 `qwen-gross:latest`), switchable per environment via
-`CAE_LLM_MODEL` / `CAE_EXPERT_MODEL` without touching code. **`ema_report.DEFAULT_NUM_CTX`
-(100000 since 27.11.2026 = the Modelfile value, so PI and the routes here share one loaded instance; before 98304, env `CAE_LLM_NUM_CTX`; 80k–100k measured on the 24 GB card: 21,8–22,6 GB) is the matching single source for `num_ctx`** — an explicit
+`ema_experts.EXPERT_MODEL` derives from it). Default `muse-glimmer-1.5:ctx100k` (100k Input / 100k Output baked into the Modelfile; `qwen4:ctx100k` and `qwen3.8:27b-mtp-q4_K_M-ctx100k` are directly selectable as preferred 100k models), switchable per environment via
+`CAE_LLM_MODEL` / `CAE_EXPERT_MODEL` without touching code. **`ema_report.DEFAULT_NUM_CTX` (100000, env `CAE_LLM_NUM_CTX`) and `DEFAULT_NUM_PREDICT` (100000, env `CAE_LLM_NUM_PREDICT`)** are the matching single sources for context and output length — an explicit
 `num_ctx` in the request options overrides the Modelfile, so leaving the old per-caller
 values (8192…14336) in place would have silently clamped the model back down; and Ollama
 reloads the 17 GB model on every `num_ctx` change (measured 7.1 s vs 0.5 s), so one value
@@ -110,7 +108,7 @@ in einem temporären Ablageort).
   use it**. Everything routes through `pixi run --manifest-path ~/freecad_1.1_quellcode/pixi.toml -- build/release/bin/FreeCAD[Cmd] …` so the working 1.1.x build + its conda env are picked up.
 - **CalculiX** (`ccx`) bundled in that same pixi env at `~/freecad_1.1_quellcode/.pixi/envs/default/bin/ccx`.
 - **pixi** on PATH.
-- *Optional (PDF reports only):* Ollama at `localhost:11434` with `qwen3.8:27b-mtp-q4_K_M-ctx100k`, plus `pandoc` and `pdflatex`.
+- *Optional (PDF reports only):* Ollama at `localhost:11434` with `muse-glimmer-1.5:ctx100k` (or `qwen4:ctx100k` / `qwen3.8:27b-mtp-q4_K_M-ctx100k`), plus `pandoc` and `pdflatex`.
 - *Optional (🌊 quantitative Spritzöl-Kühlung):* **OpenFOAM v2406** (ESI) unter `/usr/lib/openfoam/openfoam2406`
   (`interFoam`/`blockMesh`/`snappyHexMesh`/`surfaceFeatureExtract`/`foamToVTK`), via `etc/bashrc`
   gesourct (`$OPENFOAM_BASHRC` überschreibt). Ohne OpenFOAM 503t `/cfd`; Mesh/HTC/Thermik-Kopplung
@@ -1523,8 +1521,8 @@ takes the user value when set.
   ≤ 180 °C) and is authoritative over the LLM text; the LLM gets `_PROSE_GUARDRAILS` (losses
   ≠ power, don't invent numbers, never recommend a variant flagged NICHT einsetzbar) plus the
   verdict in its ranking context, and the loss key is relabelled `verlustleistung_abwaerme_W`.
-  Model is selectable from the Vergleich tab (`#cmp_model`: qwen3.8:27b-mtp-q4_K_M-ctx100k (Vorgabe) / qwen-gross:latest / qwen3.8:latest / ministral-3:14b / …),
-  passed as `model` to `/compare/report`.
+  Model is selectable uniformly on both Tab ① Projekt (`#report_model`) and the Vergleich tab (`#cmp_model`), populated dynamically from `GET /llm/modelle` (`muse-glimmer-1.5:ctx100k` standard, `qwen4:ctx100k`, `qwen3.8:27b-mtp-q4_K_M-ctx100k`, …),
+  passed as `model` to `/project/<pid>/report` and `/compare/report`.
 - **Bewertung gut/schlecht + Trainingsfile**: every finished analysis appends a JSONL line
   to `ema_training` (see file map). The Ergebnis-Tab shows a rating block (`renderRating`/
   `setRating` → `POST /project/<id>/rating {label,comment}`; `GET` returns the stored label +
@@ -2949,6 +2947,6 @@ dict passed to the FEM script.
   everything via the generated script string and read results back through stdout markers.
 - Opening a headlessly-saved `.FCStd` in GUI FreeCAD leaves ViewProviders detached;
   `server.py:/open_freecad` re-applies visibility on a `QTimer` (see comment there).
-- Report model comes from `ema_report.DEFAULT_MODEL` (`qwen3.8:27b-mtp-q4_K_M-ctx100k`, env
-  `CAE_LLM_MODEL`), context length from `DEFAULT_NUM_CTX` (env `CAE_LLM_NUM_CTX`); Ollama is reached directly via `urllib.request` (no SDK). The
+- Report model comes from `ema_report.DEFAULT_MODEL` (`muse-glimmer-1.5:ctx100k`, env
+  `CAE_LLM_MODEL`), context/output length from `DEFAULT_NUM_CTX` / `DEFAULT_NUM_PREDICT` (env `CAE_LLM_NUM_CTX` / `CAE_LLM_NUM_PREDICT`, default `100000`); Ollama is reached directly via `urllib.request` (no SDK). The
   analysis pipeline runs fully without Ollama.

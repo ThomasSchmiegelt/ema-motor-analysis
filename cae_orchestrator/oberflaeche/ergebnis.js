@@ -234,6 +234,30 @@ async function downloadStep() {
 
 let _reportPoll = null;
 
+function _renderQsBadge(el, verdict, avg) {
+  if (!el) return;
+  if (!verdict && avg == null) { el.style.display = 'none'; return; }
+  const cols = { bestanden: '#27632a', beanstandet: '#9a2c2c', 'nicht prüfbar': '#8a6d1d' };
+  const icon = { bestanden: '✓', beanstandet: '⚠', 'nicht prüfbar': '○' };
+  const parts = [];
+  if (verdict) parts.push(`${icon[verdict] || ''} QS: ${verdict}`.trim());
+  if (avg != null) parts.push(`Ø ${String(avg).replace('.', ',')}/10`);
+  el.textContent = parts.join(' · ');
+  el.style.background = cols[verdict] || '#3a4a63';
+  el.style.color = '#fff';
+  el.style.display = 'inline-block';
+}
+
+async function abortReport() {
+  try {
+    await fetch('/report/abort', { method: 'POST' });
+    const msg = document.getElementById('report_msg');
+    if (msg) msg.textContent = '⏹ Abbruch angefordert — laufender Schritt wird sauber beendet…';
+    const cst = document.getElementById('cmp-report-status');
+    if (cst) cst.textContent = '⏹ Abbruch angefordert…';
+  } catch (e) { /* ignore */ }
+}
+
 async function generateReport(mode = 'standard') {
   let pid = (window._activeProject && _activeProject.id) || null;
   if (!pid) {
@@ -254,7 +278,7 @@ async function generateReport(mode = 'standard') {
 
   const isAgentic = (mode === 'agentic');
   const label     = isAgentic
-    ? '⏳ 6 Experten laufen…'
+    ? '⏳ Experten-Gremium läuft…'
     : '⏳ Bericht läuft…';
 
   btn.disabled = true;
@@ -265,26 +289,39 @@ async function generateReport(mode = 'standard') {
   const ragBox = document.getElementById('report_rag');
   if (ragBox) ragBox.style.display = 'none';
 
+  const selModel  = document.getElementById('report_model');
+  const selExp    = document.getElementById('report_expert_model');
+  const selQs     = document.getElementById('report_qs_model');
+  const chkSynth  = document.getElementById('report_synthese');
+  const chkQs     = document.getElementById('report_qs');
+  const chkResume = document.getElementById('report_resume');
+  const btnAbort  = document.getElementById('btn_report_abort');
+  const reqBody   = { mode: mode };
+  const chosenModel = (selModel && selModel.value) || (typeof getActiveLlmModel === 'function' ? getActiveLlmModel() : '');
+  if (chosenModel) reqBody.model = chosenModel;
+  if (isAgentic) {
+    if (selExp && selExp.value) reqBody.expert_model = selExp.value;
+    if (selQs && selQs.value)   reqBody.qs_model     = selQs.value;
+    if (chkSynth)  reqBody.synthese = !!chkSynth.checked;
+    if (chkQs)     reqBody.qs       = !!chkQs.checked;
+    if (chkResume) reqBody.resume   = !!chkResume.checked;
+  }
+
   try {
     const r = await fetch('/project/' + encodeURIComponent(pid) + '/report',
                           { method: 'POST',
                             headers: {'Content-Type': 'application/json'},
-                            body: JSON.stringify({
-                              // kein model/expert_model: der Server setzt seinen
-                              // Standard (ema_report.DEFAULT_MODEL, per CAE_LLM_MODEL
-                              // umstellbar) — sonst haette das Frontend eine zweite,
-                              // still veraltende Quelle fuer dieselbe Entscheidung.
-                              mode:         mode,
-                            }) });
+                            body: JSON.stringify(reqBody) });
     if (!r.ok) {
       const e = await r.json();
       msg.textContent = '❌ ' + (e.error || 'Start fehlgeschlagen');
-      btn.disabled = false; btn.textContent = isAgentic ? '🤖 Bericht Agentisch' : '📄 Bericht Standard';
+      btn.disabled = false; btn.textContent = isAgentic ? '🧠 Experten-Gremium (PDF)' : '📄 Bericht (Standard)';
       return;
     }
+    if (btnAbort) btnAbort.style.display = 'inline-block';
   } catch (e) {
     msg.textContent = '❌ Server nicht erreichbar';
-    btn.disabled = false; btn.textContent = isAgentic ? '🤖 Bericht Agentisch' : '📄 Bericht Standard';
+    btn.disabled = false; btn.textContent = isAgentic ? '🧠 Experten-Gremium (PDF)' : '📄 Bericht (Standard)';
     return;
   }
 
@@ -297,20 +334,34 @@ async function generateReport(mode = 'standard') {
       msg.textContent = last;
       if (st.status === 'done') {
         clearInterval(_reportPoll);
+        if (btnAbort) btnAbort.style.display = 'none';
         btn.disabled = false;
-        const dlLabel = isAgentic ? '🤖 Agentischen Bericht herunterladen' : '📄 Bericht herunterladen';
+        const dlLabel = isAgentic ? '🧠 Experten-Bericht herunterladen' : '📄 Bericht herunterladen';
         btn.textContent = dlLabel;
         btn.style.background = '#27ae60';
         btn.onclick = () => {
           window.location = '/project/' + pid + '/report/download?mode=' + mode;
         };
-        msg.innerHTML = `✓ Fertig — Klick auf den Button startet den Download.`;
+        const extras = [];
+        if (st.expert_avg != null) extras.push('Gremium Ø ' + String(st.expert_avg).replace('.', ',') + '/10');
+        if (st.qs_verdict) extras.push('QS: ' + st.qs_verdict);
+        msg.textContent = '✓ Fertig' + (extras.length ? ' (' + extras.join(' · ') + ')' : '')
+          + ' — Klick auf den Button startet den Download.';
+        _renderQsBadge(document.getElementById('pj_report_qs_badge'), st.qs_verdict, st.expert_avg);
         if (st.has_rag_md) showReportRag(pid);
+      } else if (st.status === 'aborted') {
+        clearInterval(_reportPoll);
+        if (btnAbort) btnAbort.style.display = 'none';
+        msg.textContent = '⏹ Abgebrochen — bisherige Experten-Zwischenstände wurden gespeichert (per „Resume“ fortsetzbar).';
+        btn.disabled = false;
+        btn.textContent = isAgentic ? '🧠 Experten-Gremium (PDF)' : '📄 Bericht (Standard)';
+        btn.style.background = '';
       } else if (st.status === 'error') {
         clearInterval(_reportPoll);
+        if (btnAbort) btnAbort.style.display = 'none';
         msg.textContent = '❌ Fehler — siehe Server-Log';
         btn.disabled = false;
-        btn.textContent = isAgentic ? '🤖 Bericht Agentisch' : '📄 Bericht Standard';
+        btn.textContent = isAgentic ? '🧠 Experten-Gremium (PDF)' : '📄 Bericht (Standard)';
         btn.style.background = '';
       }
     } catch (e) { /* server busy */ }

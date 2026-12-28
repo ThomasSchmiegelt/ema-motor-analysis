@@ -2,6 +2,8 @@
 # Startet die gesamte Kette und haengt eine PI-Sitzung mit dem LOKALEN Modell an.
 #
 #   ./start_agent.sh                      interaktive Sitzung
+#   ./start_agent.sh --modell <name>      Modell waehlen (z. B. muse-glimmer-1.5:ctx100k, qwen4:ctx100k)
+#   ./start_agent.sh --anbieter <name>    API-Anbieter (Vorgabe: ollama)
 #   ./start_agent.sh -p "Wie viele …"     eine Frage, dann Ende
 #   ./start_agent.sh --kein-browser       Server ohne Browserfenster starten
 #   ./start_agent.sh --nur-server         nur den Orchestrator, kein PI
@@ -13,19 +15,27 @@
 # Alles Weitere wird unveraendert an `pi` durchgereicht (z. B. --model).
 set -euo pipefail
 
-MODEL="qwen3.8:27b-mtp-q4_K_M-ctx100k"
-MODEL_ID="817ccc7628e5"          # aus `ollama list` — pinnt das Modell, nicht nur den Namen
+DEFAULT_MODEL="${CAE_LLM_MODEL:-muse-glimmer-1.5:ctx100k}"
+MODEL="$DEFAULT_MODEL"
+# Gepruefte lokale 100k-Arbeitsmodelle — auf ihre Ollama-ID festgenagelt, damit
+# ein `ollama pull` unter gleichem Namen keine Gewichte still austauscht.
+bekannte_modell_id() {
+    case "$1" in
+        muse-glimmer-1.5:ctx100k)       echo "ee32382eb3a9" ;;  # 100k in / 100k out
+        qwen4:ctx100k)                  echo "63edb10ce28c" ;;  # 100k in / 65k out
+        qwen3.8:27b-mtp-q4_K_M-ctx100k) echo "817ccc7628e5" ;;  # 100k in / 65k out
+        *)                              echo "" ;;
+    esac
+}
 # Der Anbieter stand bis hierher als Literal in der letzten Zeile. `pi` kann
 # laengst andere (die Anbieter stehen in ~/.pi/agent/models.json mit baseUrl,
 # api und apiKey) — nur angeben liess es sich nicht. Vorgabe bleibt ollama:
 # wer ein API-Modell will, sagt es ausdruecklich.
 PROVIDER="ollama"
-# 02.09.2026 nachgezogen: qwen-gross wurde auf qwen3.8:27b-mtp-q4_K_M neu gebaut
-# (identische Blobs, nur num_ctx 65536 ergaenzt). Der Wechsel ist geprueft und
-# gewollt: MTP-Spekulativdekodierung, warm gemessen 93,1 statt 86,7 tok/s bei
-# 65536 Kontext, und jetzt 100 % GPU statt 94 %. Vorher: 6b9d840acbf5.
-# 30.10.2026: num_ctx 98304 (gemessen 22,6 GB von 24 GB bei 100k, 21,8 bei 80k); Vorher: 1bb3a46c5021 (= qwen-gross:ctx64k).
-# 27.11.2026: Vorgabe auf qwen3.8:27b-mtp-q4_K_M-ctx100k (num_ctx 100000) umgestellt; Vorher: qwen-gross:latest / e12191d1240c.
+# 02.09.2026 nachgezogen: qwen-gross wurde auf qwen3.8:27b-mtp-q4_K_M neu gebaut.
+# 27.11.2026: Vorgabe auf qwen3.8:27b-mtp-q4_K_M-ctx100k (num_ctx 100000) umgestellt.
+# 28.12.2026: Vorgabe auf muse-glimmer-1.5:ctx100k (100k in / 100k out) umgestellt;
+# qwen4:ctx100k und qwen3.8:27b-mtp-q4_K_M-ctx100k direkt per --modell waehlbar.
 PORT=5000
 OLLAMA_URL="http://localhost:11434"
 
@@ -64,7 +74,7 @@ done
 # Wird ein Modell genannt, ohne den Anbieter zu nennen, wird der Anbieter aus
 # PIs models.json GESUCHT statt geraten -- dieselbe Quelle, aus der auch die
 # Startmaske im Browser liest.
-if [ "$PROVIDER" = "ollama" ] && [ "$MODEL" != "qwen3.8:27b-mtp-q4_K_M-ctx100k" ]; then
+if [ "$PROVIDER" = "ollama" ] && [ "$MODEL" != "$DEFAULT_MODEL" ]; then
     gefunden="$(python3 - "$MODEL" <<'PYP' 2>/dev/null || true
 import json, os, sys
 try:
@@ -177,12 +187,13 @@ elif [ "$NUR_SERVER" -eq 0 ]; then
     line="$(ollama list 2>/dev/null | awk -v m="$MODEL" '$1 == m {print; exit}')" || true
     [ -n "$line" ] || die "Modell '$MODEL' nicht in Ollama. Vorhandene: $(ollama list | awk 'NR>1{print $1}' | paste -sd' ')"
     have="$(awk '{print $2}' <<<"$line")"
-    if [ "$have" != "$MODEL_ID" ]; then
-        die "Modell '$MODEL' hat die ID $have, erwartet war $MODEL_ID.
-       Entweder wurde es neu geladen, oder MODEL_ID in diesem Skript ist veraltet.
-       Weiter nur, wenn das beabsichtigt ist — dann MODEL_ID anpassen."
+    erwartet="$(bekannte_modell_id "$MODEL")"
+    if [ -n "$erwartet" ] && [ "$have" != "$erwartet" ]; then
+        die "Modell '$MODEL' hat die ID $have, erwartet war $erwartet.
+       Entweder wurde es neu geladen, oder bekannte_modell_id() in diesem Skript ist veraltet.
+       Weiter nur, wenn das beabsichtigt ist — dann ID anpassen."
     fi
-    ok "Modell: $MODEL ($MODEL_ID)"
+    ok "Modell: $MODEL ($have${erwartet:+, gepinnt})"
 
     command -v pi >/dev/null || die "pi nicht gefunden. Einrichtung: .agents/README.md"
     [ -f "$HOME/.pi/agent/models.json" ] || die "~/.pi/agent/models.json fehlt (Ollama-Anbieter)"
@@ -208,6 +219,7 @@ else
 
     echo "Starte Orchestrator (Log: $LOG) …"
     [ "$BROWSER" -eq 0 ] && export CAE_NO_BROWSER=1
+    [ "$PROVIDER" = "ollama" ] && export CAE_LLM_MODEL="$MODEL"
     # setsid --fork loest den Server aus Sitzung UND Elternschaft des Skripts. Ohne das bleibt
     # er ein KIND von start_agent.sh (gemessen: PPID des Servers zeigte auf das Skript),
     # das Skript wartet beim Beenden auf ihn, und `./start_agent.sh | tee start.log`

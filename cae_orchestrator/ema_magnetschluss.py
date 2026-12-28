@@ -85,9 +85,9 @@ STREU_KURZ = 0.50
 #: streut die Zahl um etwa +-0,03.
 N_MIN = 300
 
-#: Sehmodell fuer die Gegenlese. Eigenes Modell als Vorgabe, nicht das des
-#: Agenten: ein Urteil vom selben Modell, das den Entwurf gemacht hat, ist keins.
-SEH_MODELL = os.environ.get("CAE_SEH_MODELL", "qwen3.8:27b-mtp-q4_K_M")
+#: Sehmodell fuer die Gegenlese (Vision-faehig). Ueber CAE_SEH_MODELL
+#: umstellbar; Vorgabe ist muse-glimmer-1.5:ctx100k (CAPABILITY vision, 100k).
+SEH_MODELL = os.environ.get("CAE_SEH_MODELL", "muse-glimmer-1.5:ctx100k")
 OLLAMA = os.environ.get("OLLAMA_URL", "http://localhost:11434")
 
 _ROT = "#ff4d4d"

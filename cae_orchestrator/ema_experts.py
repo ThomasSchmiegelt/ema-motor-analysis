@@ -7,12 +7,12 @@ instance) and their outputs are later assembled into the full report.
 
 from __future__ import annotations
 import json, math, os, re, urllib.request
-from typing import Callable
+from typing import Any, Callable
 
 import ema_llm as _llm
 
 from ema_topology import TOPOLOGY_LABELS
-from ema_report import DEFAULT_MODEL, DEFAULT_NUM_CTX
+from ema_report import DEFAULT_MODEL, DEFAULT_NUM_CTX, DEFAULT_NUM_PREDICT
 
 
 OLLAMA_URL   = "http://localhost:11434"
@@ -78,15 +78,16 @@ _EXPERT_IMAGES: dict[str, list[str]] = {
 
 # ── LLM call ────────────────────────────────────────────────────────────────
 
-def _call(prompt: str, model: str = EXPERT_MODEL, timeout: int = 300) -> str:
+def _call(prompt: str, model: str | None = None, timeout: int = 300) -> str:
+    ziel_modell = model or os.environ.get("CAE_EXPERT_MODEL") or DEFAULT_MODEL
     body = json.dumps({
-        "model":  model,
+        "model":  ziel_modell,
         "prompt": prompt,
         "stream": False,
         "think":  False,          # s. ema_report.call_ollama
         "options": {
             "temperature": 0.3,
-            "num_predict": 4096,
+            "num_predict": DEFAULT_NUM_PREDICT,
             "num_ctx":     DEFAULT_NUM_CTX,
         },
     }).encode()
@@ -567,32 +568,267 @@ _EXPERTS: list[dict] = [
 
 # ── Main function ─────────────────────────────────────────────────────────────
 
+# ── Panel, Modell pro Experte, Score (übernommen vom Jury-Konzept des ai_framework) ──
+
+class ReportAborted(RuntimeError):
+    """Wird geworfen, wenn ein laufender Berichtslauf vom Nutzer abgebrochen wird."""
+
+
+def _checkpoint_lesen(pfad: str | None) -> dict[str, Any]:
+    """Gespeicherten Zwischenstand (expert_outputs.json) weich laden."""
+    if not pfad or not os.path.isfile(pfad):
+        return {}
+    try:
+        with open(pfad, encoding="utf-8") as f:
+            d = json.load(f)
+        return d if isinstance(d, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def _checkpoint_schreiben(pfad: str | None, data: dict[str, Any]) -> None:
+    """Zwischenstand atomar ablegen, damit bei Abbruch/Fehler nichts verloren geht."""
+    if not pfad:
+        return
+    try:
+        os.makedirs(os.path.dirname(pfad) or ".", exist_ok=True)
+        tmp = pfad + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(data, f, ensure_ascii=False, indent=2)
+        os.replace(tmp, pfad)
+    except OSError:
+        pass
+
+
+def experten_uebersicht() -> list[dict[str, Any]]:
+    """Metadaten aller Experten (Key, Titel, bedingt) für UI, API und CLI."""
+    return [{"key": e["key"], "title": e["title"], "bedingt": bool(e.get("condition"))}
+            for e in _EXPERTS]
+
+
+def _env_aktiv(*namen: str, default: bool = True) -> bool:
+    """Bool-Umgebungsvariable auswerten (erster gesetzter Name zählt)."""
+    for name in namen:
+        val = os.environ.get(name)
+        if val is not None and val.strip() != "":
+            return val.strip().lower() not in ("0", "false", "no", "nein", "off", "aus")
+    return default
+
+
+def _filter_panel_keys(
+    aktiv: list[dict],
+    keys: str | list[str] | tuple[str, ...] | None = None,
+) -> list[dict]:
+    """Filtert und ordnet `aktiv` nach expliziten Keys oder `CAE_EXPERT_KEYS` (dedupliziert)."""
+    if keys is None:
+        raw = (os.environ.get("CAE_EXPERT_KEYS") or "").strip()
+        key_list = [k.strip() for k in raw.split(",") if k.strip()] if raw else []
+    elif isinstance(keys, str):
+        key_list = [k.strip() for k in keys.split(",") if k.strip()]
+    else:
+        key_list = [str(k).strip() for k in keys if str(k).strip()]
+    if not key_list:
+        return aktiv
+    by_key = {e["key"]: e for e in aktiv}
+    seen: set[str] = set()
+    panel: list[dict] = []
+    for k in key_list:
+        if k in by_key and k not in seen:
+            seen.add(k)
+            panel.append(by_key[k])
+    return panel or aktiv
+
+
+def _panel_experts(
+    results: dict,
+    meta: dict,
+    keys: str | list[str] | tuple[str, ...] | None = None,
+) -> list[dict]:
+    """Aktives Experten-Panel.
+
+    Basis: alle Experten, deren ``condition`` erfüllt ist (bedingte Experten wie
+    3D-FEM oder Kühlung nur, wenn die Daten da sind — sonst würde der Abschnitt
+    leer bzw. halluziniert). Optional wählen ``keys`` oder ``CAE_EXPERT_KEYS``
+    (kommagetrennte Keys) das Panel aus und setzen die Reihenfolge; unbekannte
+    Keys werden ignoriert, Duplikate entfernt, leeres/ungültiges Ergebnis fällt
+    auf die Basis zurück.
+    """
+    aktiv = [e for e in _EXPERTS
+             if not e.get("condition") or e["condition"](results, meta)]
+    return _filter_panel_keys(aktiv, keys)
+
+
+def _rolle_modell(
+    rolle: str,
+    base_model: str | None = None,
+    explizit: str | None = None,
+) -> str:
+    """Einheitliche Modell-Auflösung für alle Gremiumsrollen (<KEY>, SYNTHESE, QS).
+
+    Vorrang: expliziter Parameter / Dict-Feld ``model`` →
+    ``CAE_EXPERT_MODEL_<ROLLE>`` → übergebenes Basis-Modell →
+    ``CAE_EXPERT_MODEL`` → ``ema_report.DEFAULT_MODEL``.
+    """
+    return (
+        (explizit or "").strip()
+        or (os.environ.get(f"CAE_EXPERT_MODEL_{rolle.upper()}") or "").strip()
+        or (base_model or "").strip()
+        or (os.environ.get("CAE_EXPERT_MODEL") or "").strip()
+        or DEFAULT_MODEL
+    )
+
+
+def _expert_model(exp: dict, base_model: str | None = None) -> str:
+    """Modell pro Experte: Dict-Feld ``model``, sonst ``CAE_EXPERT_MODEL_<KEY>``,
+    sonst das Basis-Modell / ``CAE_EXPERT_MODEL`` / ``DEFAULT_MODEL``."""
+    return _rolle_modell(exp["key"], base_model=base_model, explizit=exp.get("model"))
+
+
+_FEHLER_PRAEFIXE = (
+    "*Analyse nicht verfügbar:",
+    "*Vergleichsanalyse nicht verfügbar:",
+    "*Synthese nicht verfügbar:",
+    "*QS-Prüfung nicht verfügbar:",
+)
+
+
+def _ist_fehlertext(text: str) -> bool:
+    """Erkennt ausschließlich die eigenen Fehlerplatzhalter (nicht Markdown-Fettschrift/Bullets)."""
+    s = (text or "").strip()
+    return any(s.startswith(p) for p in _FEHLER_PRAEFIXE)
+
+
+_SCORE_LINE_RE = re.compile(r"^\s*(?:[#>*+-]+\s*)*\*{0,2}Gesamtwertung\b.*$", re.I)
+_SCORE_VAL_RE = re.compile(
+    r"Gesamtwertung[\s*:=\-]{1,12}(?<![\d.,-])(\d+(?:[.,]\d+)?)(?![\d.,])\s*(?:/\s*10)?",
+    re.I,
+)
+
+
+def _parse_score(text: str) -> float | None:
+    """Letzte Gesamtwertung (0–10) aus dem Expertenbefund ziehen; None bei Fehlschlag."""
+    ms = list(_SCORE_VAL_RE.finditer(text or ""))
+    if not ms:
+        return None
+    try:
+        v = float(ms[-1].group(1).replace(",", "."))
+    except ValueError:
+        return None
+    return v if 0.0 <= v <= 10.0 else None
+
+
+def _strip_score_line(text: str) -> str:
+    """Score-Zeile(n) am Ende des Befunds entfernen (stehen im Report am Abschnittsende)."""
+    lines = (text or "").rstrip().splitlines()
+    while lines:
+        if not lines[-1].strip():
+            lines.pop()
+            continue
+        if _SCORE_LINE_RE.match(lines[-1]):
+            lines.pop()
+            continue
+        break
+    return "\n".join(lines).rstrip()
+
+
+def _score_label(v: float | None) -> str:
+    """7.5 -> '7,5/10' (deutsches Dezimalkomma)."""
+    return f"{v:g}".replace(".", ",") + "/10" if v is not None else "k. A."
+
+
+def _synthese_befunde(experts: list[dict], texts: dict[str, Any],
+                      scores: dict[str, float | None], max_chars: int = 1500) -> str:
+    """Kontext für den Gremiumsvorsitz: je Experte Titel, Score und gekürzter Befund."""
+    blocks = []
+    for exp in experts:
+        text = texts.get(exp["key"], "")
+        if not isinstance(text, str) or not text.strip() or _ist_fehlertext(text):
+            continue
+        s = scores.get(exp["key"])
+        if len(text) > max_chars:
+            text = text[:max_chars].rsplit(" ", 1)[0] + " …"
+        blocks.append(f"### {exp['title']}\nGesamtwertung: {_score_label(s)}\n\n{text}")
+    return "\n\n".join(blocks)
+
+
+def _ordered_experts(expert_outputs: dict[str, Any]) -> list[dict]:
+    """Experten in der Reihenfolge von ``expert_outputs`` (bewahrt ``CAE_EXPERT_KEYS``)."""
+    by_key = {e["key"]: e for e in _EXPERTS}
+    seen: set[str] = set()
+    ordered: list[dict] = []
+    for k in expert_outputs:
+        if k in by_key and k not in seen:
+            seen.add(k)
+            ordered.append(by_key[k])
+    return ordered
+
+
+SCORE_HINT = (
+    "ZUM SCHLUSS NENNE AUF DER LETZTEN ZEILE deine Gesamtwertung für den Zustand "
+    "der Maschine in DEINEM Fachbereich im exakten Format (keine weitere Zeile danach):\n"
+    "Gesamtwertung: <Zahl 0 bis 10>/10\n"
+    "Bewerte konservativ: 10 = hervorragend, 5 = grenzwertig, 0 = kritisch."
+)
+
+
 def run_expert_agents(
     results: dict,
     meta: dict,
-    model: str = EXPERT_MODEL,
+    model: str | None = None,
     progress_cb: Callable[[str, int | None], None] | None = None,
-) -> dict[str, str]:
-    """Run all 6 expert agents and return {expert_key: markdown_text}.
+    synthese: bool | None = None,
+    panel_keys: str | list[str] | tuple[str, ...] | None = None,
+    synthese_model: str | None = None,
+    checkpoint_path: str | None = None,
+    resume: bool = False,
+    abort_cb: Callable[[], bool] | None = None,
+) -> dict[str, Any]:
+    """Run the expert panel and return {expert_key: markdown_text} plus meta keys:
 
-    Each call is independent — failure of one expert does not abort the others.
+    - ``__scores__``: {expert_key: 0–10 | None} (Score je Experte, Jury-Konzept)
+    - ``__durchschnitt__``: Mittelwert der gültigen Scores (in Python gerechnet,
+      NICHT vom LLM) oder None
+    - ``__synthese__``: Befund des Gremiumsvorsitzes (Gesamtbewertung +
+      Top-Risiken + Top-Empfehlungen); deaktivierbar via ``synthese=False``
+      oder ``CAE_EXPERT_SYNTHESE=0`` (Alias ``CAE_EXPERT_SYNTHES=0``).
+
+    Optional: ``checkpoint_path`` schreibt nach jedem Experten einen atomaren
+    Zwischenstand; mit ``resume=True`` werden bereits gelungene Befunde daraus
+    übernommen. ``abort_cb`` bricht zwischen den Schritten sauber ab.
     """
     def _log(msg, pct=None):
         if progress_cb:
             progress_cb(msg, pct)
 
-    out: dict[str, str] = {}
-    # Bedingte Experten (3D-Feld, Kühlung) nur ausführen, wenn die zugehörigen Daten
-    # vorliegen — sonst würde der Abschnitt leer bzw. halluziniert werden.
-    experts = [e for e in _EXPERTS
-               if not e.get("condition") or e["condition"](results, meta)]
+    def _check_abort():
+        if abort_cb and abort_cb():
+            raise ReportAborted("Berichtslauf abgebrochen")
+
+    prev = _checkpoint_lesen(checkpoint_path) if resume else {}
+    prev_scores = prev.get("__scores__") if isinstance(prev.get("__scores__"), dict) else {}
+
+    out: dict[str, Any] = {}
+    experts = _panel_experts(results, meta, keys=panel_keys)
     n = len(experts)
+    scores: dict[str, float | None] = {}
+    failed: set[str] = set()
 
     for idx, exp in enumerate(experts):
+        _check_abort()
+        key = exp["key"]
+        prev_txt = prev.get(key)
+        if resume and isinstance(prev_txt, str) and prev_txt.strip() and not _ist_fehlertext(prev_txt):
+            out[key] = prev_txt
+            scores[key] = prev_scores.get(key)
+            _log(f"♻ Experte {idx+1}/{n}: {exp['title']} aus Zwischenstand übernommen",
+                 int(5 + (idx + 1) * 90 / n))
+            continue
+
         _log(f"👤 Experte {idx+1}/{n}: {exp['title']}…", int(5 + idx * 90 / n))
         try:
             data = exp["selector"](results, meta)
             data_json = json.dumps(data, ensure_ascii=False, indent=2)
+            exp_model = _expert_model(exp, model)
 
             prompt = (
                 f"Du bist ein {exp['role']}. "
@@ -607,27 +843,237 @@ def run_expert_agents(
                 f"- Kein Zeilenumbruch nach einzelnen Wörtern, Zahlen oder Einheiten.\n"
                 f"- Absätze werden durch genau eine Leerzeile getrennt.\n"
                 f"- Keine Überschrift, keine Code-Blöcke, keine Einleitungsfloskeln.\n"
-                f"Beginne direkt mit dem ersten Satz des Befunds."
+                f"Beginne direkt mit dem ersten Satz des Befunds.\n\n"
+                f"{SCORE_HINT}"
             )
-            text = _call(prompt, model=model)
-            out[exp["key"]] = text
-            _log(f"  ✓ {exp['title']}: {len(text)} Zeichen", None)
+            text = _call(prompt, model=exp_model)
+            scores[key] = _parse_score(text)
+            out[key] = _strip_score_line(text)
+            _log(f"  ✓ {exp['title']}: {len(text)} Zeichen, "
+                 f"Wertung {scores[key] if scores[key] is not None else 'k. A.'}", None)
+        except ReportAborted:
+            raise
         except Exception as e:
-            out[exp["key"]] = f"*Analyse nicht verfügbar: {e}*"
+            failed.add(key)
+            scores[key] = None
+            out[key] = f"*Analyse nicht verfügbar: {e}*"
             _log(f"  ⚠ {exp['title']} fehlgeschlagen: {e}", None)
+        out["__scores__"] = dict(scores)
+        _checkpoint_schreiben(checkpoint_path, out)
 
+    out["__scores__"] = scores
+    gültige = [v for v in scores.values() if v is not None]
+    out["__durchschnitt__"] = round(sum(gültige) / len(gültige), 1) if gültige else None
+
+    n_gelungen = sum(
+        1 for k in scores
+        if k not in failed and (out.get(k) or "").strip() and not _ist_fehlertext(out.get(k, ""))
+    )
+    synthese_aktiv = (
+        _env_aktiv("CAE_EXPERT_SYNTHESE", "CAE_EXPERT_SYNTHES", default=True)
+        if synthese is None else bool(synthese)
+    )
+    if synthese_aktiv and n_gelungen >= 2:
+        _check_abort()
+        prev_synth = prev.get("__synthese__")
+        if resume and isinstance(prev_synth, str) and prev_synth.strip() and not _ist_fehlertext(prev_synth):
+            out["__synthese__"] = prev_synth
+            _log("♻ Gremiumsvorsitz aus Zwischenstand übernommen", 97)
+        else:
+            _log("🧑‍⚖️ Gremiumsvorsitz: Gesamtbewertung…", 97)
+            try:
+                ctx = _synthese_befunde(experts, out, scores)
+                prompt = (
+                    "Du bist der Vorsitz des Expertengremiums einer E-Maschinen-Auslegung. "
+                    "Die Fachexperten haben unabhängig voneinander befunden (jeweils mit "
+                    "Gesamtwertung 0–10). Fasse ihre Befunde zu einer Gesamtbewertung zusammen.\n\n"
+                    f"{ctx}\n\n"
+                    "Schreibe:\n"
+                    "1. Zwei bis drei Absätze Fließtext: Gesamtbewertung des Maschinenkonzepts "
+                    "aus Gremiumssicht — wo ist es stark, wo sind die kritischen Punkte, "
+                    "wo widersprechen sich die Experten?\n"
+                    "2. Danach die Aufzählung 'Top-Risiken' (3–5 Punkte).\n"
+                    "3. Danach die Aufzählung 'Top-Empfehlungen' (3–5 Punkte, priorisiert).\n\n"
+                    "Nutze NUR Aussagen und Zahlen aus den Befunden — erfinde keine neuen. "
+                    "Keine Überschrift vor dem ersten Absatz, keine Markdown-Tabelle, keine Floskeln.\n"
+                    f"Beginne direkt mit dem ersten Satz.\n"
+                )
+                s_model = _rolle_modell("SYNTHESE", base_model=model, explizit=synthese_model)
+                out["__synthese__"] = _call(prompt, model=s_model)
+                _log("  ✓ Synthese fertig", None)
+            except ReportAborted:
+                raise
+            except Exception as e:
+                out["__synthese__"] = f"*Synthese nicht verfügbar: {e}*"
+                _log(f"  ⚠ Synthese fehlgeschlagen: {e}", None)
+
+    _checkpoint_schreiben(checkpoint_path, out)
     _log(f"✓ Alle {n} Experten fertig", 98)
     return out
 
 
+# ── Unabhängige QS-Prüfung (Muster: qs-pruefer, ~/hermes/batterie/.claude/agents/qs-pruefer.md) ──────
+
+_QS_VERDICT_RE = re.compile(
+    r"Prüfverdict[\s*:=\-]{0,12}(bestanden|beanstandet|nicht\s+prüfbar)", re.I
+)
+_QS_VERDICT_TAIL_RE = re.compile(
+    r"(?:\n|^)\s*(?:[#>*+-]+\s*)*\*{0,2}Prüfverdict[\s*:=\-]{0,12}"
+    r"(?:bestanden|beanstandet|nicht\s+prüfbar)\*{0,2}\s*$",
+    re.I,
+)
+
+
+def parse_qs_verdict(text: str) -> str | None:
+    """Das letzte Prüfverdict im Befund; None, wenn es fehlt oder ungültig ist."""
+    ms = _QS_VERDICT_RE.findall(text or "")
+    if not ms:
+        return None
+    v = re.sub(r"\s+", " ", ms[-1].strip().lower())
+    if "prüfbar" in v and "nicht" in v:
+        return "nicht prüfbar"
+    return v if v in ("bestanden", "beanstandet") else None
+
+
+def _strip_verdict_line(text: str) -> str:
+    """Gültige Verdict-Zeile(n) am Ende entfernen (stehen im Report als Kopfzeile)."""
+    s = (text or "").rstrip()
+    while True:
+        neu = _QS_VERDICT_TAIL_RE.sub("", s).rstrip()
+        if neu == s:
+            break
+        s = neu
+    return s
+
+
+_QS_SKIP_KEYS = frozenset({
+    "cad_images",
+    "manual",
+    "structural_sweep_chart_b64",
+})
+
+
+def _qs_rawdata(
+    results: dict,
+    meta: dict,
+    max_list: int = 12,
+    max_str: int = 200,
+) -> dict:
+    """Rohdaten für die QS: results/meta ohne Base64-Bilder/Handbuch-Blobs und mit
+    gekürzten Sample-Listen, damit alle Kennwerte im Budget bleiben."""
+    def klein(o):
+        if isinstance(o, dict):
+            out = {}
+            for k, v in o.items():
+                ks = str(k)
+                if ks in _QS_SKIP_KEYS or ks.endswith(("_b64", "_png", "_jpg", "_jpeg", "_svg")):
+                    continue
+                out[k] = klein(v)
+            return out
+        if isinstance(o, (list, tuple)):
+            if len(o) > max_list:
+                return [klein(x) for x in o[:max_list]] + [f"… ({len(o)} Werte)"]
+            return [klein(x) for x in o]
+        if isinstance(o, str):
+            if o.startswith("data:image/"):
+                return "<Bild ausgelassen>"
+            if len(o) > max_str:
+                return o[:max_str] + f" … ({len(o)} Zeichen)"
+        return o
+    return klein({"results": results, "meta": meta})
+
+
+def run_qs_pruefer(
+    report_text: str,
+    results: dict,
+    meta: dict,
+    model: str | None = None,
+    progress_cb: Callable[[str, int | None], None] | None = None,
+    max_report_chars: int = 40000,
+    max_raw_chars: int = 40000,
+    qs_model: str | None = None,
+) -> dict[str, Any]:
+    """Unabhängige QS-Stichprobe über den fertigen Bericht (Muster: qs-pruefer aus
+    ~/hermes/batterie). Vergleicht Zahlenaussagen gegen die Rohdaten
+    (results.json/meta.json) und stuft Befunde nach Schwere:
+    A = Zahl falsch/ohne Grundlage (blockiert), B = unpräzise/mehrdeutig,
+    C = Format. Es werden NUR Fundstellen genannt, keine neuen Rechnungen.
+
+    Rückgabe: ``{"text": markdown, "verdict": "bestanden"|"beanstandet"|"nicht prüfbar"|None}``.
+    Deaktivierbar: ``CAE_EXPERT_QS=0``; eigenes Modell: ``qs_model`` oder ``CAE_EXPERT_MODEL_QS``.
+    """
+    def _log(msg, pct=None):
+        if progress_cb:
+            progress_cb(msg, pct)
+
+    report = (report_text or "").strip()
+    if len(report) > max_report_chars:
+        report = report[:max_report_chars].rsplit("\n", 1)[0] + "\n… (abgekürzt)"
+    raw_json = json.dumps(
+        _qs_rawdata(results, meta), ensure_ascii=False, separators=(",", ":")
+    )
+    if len(raw_json) > max_raw_chars:
+        raw_json = raw_json[:max_raw_chars] + "\n… (abgekürzt)"
+
+    prompt = (
+        "Du bist eine unabhängige Qualitätssicherung (QS) für einen E-Maschinen-Auslegungsbericht. "
+        "Du hast am Bericht NICHT mitgewirkt und prüfst ihn gegen die Rohdaten.\n\n"
+        "Aufgabe (nur Vergleichen — keine eigenen Rechnungen, keine neuen Zahlen erfinden):\n"
+        "1. Wähle 8–12 belastbare Zahlenaussagen aus dem Bericht aus (Zusammenfassung, Tabellen und Expertenbefunde).\n"
+        "2. Prüfe JEDE Aussage gegen die Rohdaten: passt der Zahlenwert (Toleranz: Rundung), "
+        "steht die Angabe dort überhaupt? Nenne je Aussage die Fundstelle im Bericht "
+        "und den Pfad in den Rohdaten (z. B. results.em.performance.B_gap_T).\n"
+        "3. Stufe Abweichungen nach Schwere:\n"
+        "   - **A** (blockiert): Zahl widerspricht den Rohdaten oder hat dort keine Grundlage.\n"
+        "   - **B**: unpräzise oder mehrdeutige Bezugsgröße (z. B. je Pol/Strang/Phase, Nenn- vs. Spitzenwert), aber plausibel.\n"
+        "   - **C**: reine Formatierungs- oder Wortwahl-Auffälligkeit.\n"
+        "4. Was du nicht prüfen konntest (Daten abgekürzt oder fehlend), nenne als „nicht geprüft“.\n\n"
+        "Schreibe:\n"
+        "- einen kurzen Fließtext (2–3 Absätze): Gesamteindruck der Nachvollziehbarkeit;\n"
+        "- die Aufzählung 'Befunde' (je Zeile: Schwere — Aussage — Fundstelle im Bericht — Wert in den Rohdaten oder 'nicht gefunden');\n"
+        "- die Aufzählung 'Geprüft und bestätigt' (max. 10 Zeilen, je eine Zahl + Pfad);\n"
+        "- als LETZTE ZEILE exakt das Prüfverdict (eine der drei Zeilen):\n"
+        "Prüfverdict: bestanden\n"
+        "Prüfverdict: beanstandet\n"
+        "Prüfverdict: nicht prüfbar\n\n"
+        "Regel: „bestanden“ nur ohne jeden Befund A, „beanstandet“ bei mindestens einem Befund A, "
+        "„nicht prüfbar“ wenn die Rohdaten dafür nicht ausreichen.\n\n"
+        "BERICHT (Auszug):\n-----\n" + report + "\n-----\n\n"
+        "ROHDATEN (results.json + meta.json, bereinigt):\n```json\n" + raw_json + "\n```\n"
+    )
+    ziel_modell = _rolle_modell("QS", base_model=model, explizit=qs_model)
+    text = _call(prompt, model=ziel_modell)
+    verdict = parse_qs_verdict(text)
+    _log(f"  ✓ QS-Prüfung ({ziel_modell}): {len(text)} Zeichen, Verdict: {verdict or 'k. A.'}", None)
+    return {"text": _strip_verdict_line(text), "verdict": verdict, "model": ziel_modell}
+
+
+def assemble_qs_section(qs_out: dict) -> str:
+    """QS-Abschnitt für den Report: Verdict als Kopfzeile, dann der Befund."""
+    text = (qs_out or {}).get("text", "")
+    if not text:
+        return ""
+    v = (qs_out or {}).get("verdict")
+    badge = f"**Prüfverdict: {v}**\n\n" if v else ""
+    return ("## QS-Prüfung des Berichts (unabhängige Stichprobe)\n\n" + badge
+            + _normalize_text(text) + "\n")
+
+
 def assemble_expert_section(
-    expert_outputs: dict[str, str],
+    expert_outputs: dict[str, Any],
     img_map: dict | None = None,
 ) -> str:
-    """Combine expert outputs into a markdown section with images and normalized prose."""
+    """Combine expert outputs into a markdown section with images and normalized prose.
+
+    Je Experte steht am Abschnittsende die **Gesamtwertung** (Score, Jury-Konzept);
+    am Ende folgt die **Gesamtbewertung des Gremiums** (Vorsitz-Synthese) inkl.
+    des in Python gerechneten Durchschnitts — sofern `run_expert_agents` sie geliefert hat.
+    Die Reihenfolge der Experten richtet sich nach `expert_outputs` (bewahrt `CAE_EXPERT_KEYS`).
+    """
     img_map = img_map or {}
+    scores = expert_outputs.get("__scores__") or {}
     parts = ["# Expertenbewertung\n"]
-    for exp in _EXPERTS:
+    for exp in _ordered_experts(expert_outputs):
         key  = exp["key"]
         text = expert_outputs.get(key, "")
         if not text:
@@ -642,37 +1088,71 @@ def assemble_expert_section(
             entry = img_map.get(img_key)
             if entry:
                 img_md += f"\n![{entry['title']}]({entry['path']})\n\n"
-        parts.append(section_md + img_md + text + "\n\n")
+        s = scores.get(key)
+        score_md = (f"\n**Gesamtwertung: {_score_label(s)}**\n\n" if s is not None else "")
+        parts.append(section_md + img_md + text + "\n\n" + score_md)
+    synth = expert_outputs.get("__synthese__") or ""
+    if synth:
+        avg = expert_outputs.get("__durchschnitt__")
+        avg_md = (f"_Durchschnitt der Expertenwerte: {_score_label(avg)}_\n\n" if avg is not None else "")
+        parts.append("## Gesamtbewertung des Gremiums\n\n" + avg_md + _normalize_text(synth) + "\n")
     return "\n".join(parts)
 
 
-# ── Comparative variant evaluation (6 experts judge ALL variants together) ──
+# ── Comparative variant evaluation (expert panel judges ALL variants together) ──
 
 def run_expert_agents_compare(
     variants: list[dict],
-    model: str = EXPERT_MODEL,
+    model: str | None = None,
     progress_cb: Callable[[str, int | None], None] | None = None,
-) -> dict[str, str]:
-    """Lasse die 6 Experten ALLE Varianten VERGLEICHEND bewerten.
+    panel_keys: str | list[str] | tuple[str, ...] | None = None,
+    synthese: bool | None = None,
+    synthese_model: str | None = None,
+    checkpoint_path: str | None = None,
+    resume: bool = False,
+    abort_cb: Callable[[], bool] | None = None,
+) -> dict[str, Any]:
+    """Lasse das Experten-Gremium ALLE Varianten VERGLEICHEND bewerten.
 
     ``variants`` ist eine Liste ``[{"name", "results", "meta"}, …]`` (Variante 0 =
     Basis). Jeder Experte erhält seinen Fachdaten-Ausschnitt für jede Variante und
     schreibt einen vergleichenden Befund inkl. **Vor- und Nachteilen je Variante**.
-    Rückgabe: ``{expert_key: markdown_text}``.
+    Optional folgen Gremiumsvorsitz-Synthese, Checkpointing und Abbruch-Prüfung
+    analog zu ``run_expert_agents``.
     """
     def _log(msg, pct=None):
         if progress_cb:
             progress_cb(msg, pct)
 
-    out: dict[str, str] = {}
+    def _check_abort():
+        if abort_cb and abort_cb():
+            raise ReportAborted("Vergleichsbericht abgebrochen")
+
+    prev = _checkpoint_lesen(checkpoint_path) if resume else {}
+    prev_scores = prev.get("__scores__") if isinstance(prev.get("__scores__"), dict) else {}
+
+    out: dict[str, Any] = {}
+    scores: dict[str, float | None] = {}
+    failed: set[str] = set()
     names = [v.get("name") or f"Variante {i+1}" for i, v in enumerate(variants)]
     # Bedingte Experten (3D-Feld, Kühlung) mitnehmen, sobald IRGENDEINE Variante die Daten hat.
     def _any(cond):
         return any(cond(v.get("results", {}) or {}, v.get("meta", {}) or {}) for v in variants)
-    experts = [e for e in _EXPERTS if not e.get("condition") or _any(e["condition"])]
+    aktiv = [e for e in _EXPERTS if not e.get("condition") or _any(e["condition"])]
+    experts = _filter_panel_keys(aktiv, panel_keys)
     n = len(experts)
 
     for idx, exp in enumerate(experts):
+        _check_abort()
+        key = exp["key"]
+        prev_txt = prev.get(key)
+        if resume and isinstance(prev_txt, str) and prev_txt.strip() and not _ist_fehlertext(prev_txt):
+            out[key] = prev_txt
+            scores[key] = prev_scores.get(key)
+            _log(f"♻ Experte {idx+1}/{n} (Vergleich): {exp['title']} aus Zwischenstand übernommen",
+                 int(5 + (idx + 1) * 90 / n))
+            continue
+
         _log(f"👤 Experte {idx+1}/{n} (Vergleich): {exp['title']}…", int(5 + idx * 90 / n))
         try:
             per_variant = []
@@ -686,7 +1166,7 @@ def run_expert_agents_compare(
 
             prompt = (
                 f"Du bist ein {exp['role']}. Antworte auf Deutsch, sachlich und prägnant.\n\n"
-                f"Es werden {len(variants)} Motor-Varianten VERGLICHEND bewertet "
+                f"Es werden {len(variants)} Motor-Varianten VERGLEICHEND bewertet "
                 f"(Variante 0 = Basis): {', '.join(names)}.\n\n"
                 f"Deine Fachaufgabe: {exp['task']}\n\n"
                 f"Fachdaten je Variante (JSON):\n```json\n{data_json}\n```\n\n"
@@ -701,31 +1181,93 @@ def run_expert_agents_compare(
                 f"- Absätze sind zusammenhängende Zeilen ohne harte Umbrüche mittendrin.\n"
                 f"- Kein Zeilenumbruch nach einzelnen Wörtern, Zahlen oder Einheiten.\n"
                 f"- Keine Überschrift, keine Code-Blöcke, keine Markdown-Tabellen, keine Floskeln.\n"
-                f"Beginne direkt mit dem ersten Satz."
+                f"Beginne direkt mit dem ersten Satz.\n\n"
+                f"{SCORE_HINT}"
             )
-            text = _call(prompt, model=model)
-            out[exp["key"]] = text
+            text = _call(prompt, model=_expert_model(exp, model))
+            out[key] = _strip_score_line(text)
+            scores[key] = _parse_score(text)
             _log(f"  ✓ {exp['title']}: {len(text)} Zeichen", None)
+        except ReportAborted:
+            raise
         except Exception as e:
-            out[exp["key"]] = f"*Vergleichsanalyse nicht verfügbar: {e}*"
+            failed.add(key)
+            out[key] = f"*Vergleichsanalyse nicht verfügbar: {e}*"
+            scores[key] = None
             _log(f"  ⚠ {exp['title']} fehlgeschlagen: {e}", None)
+        out["__scores__"] = dict(scores)
+        _checkpoint_schreiben(checkpoint_path, out)
 
+    out["__scores__"] = scores
+    gültige = [v for v in scores.values() if v is not None]
+    out["__durchschnitt__"] = round(sum(gültige) / len(gültige), 1) if gültige else None
+
+    n_gelungen = sum(
+        1 for k in scores
+        if k not in failed and (out.get(k) or "").strip() and not _ist_fehlertext(out.get(k, ""))
+    )
+    synthese_aktiv = (
+        _env_aktiv("CAE_EXPERT_SYNTHESE", "CAE_EXPERT_SYNTHES", default=True)
+        if synthese is None else bool(synthese)
+    )
+    if synthese_aktiv and n_gelungen >= 2:
+        _check_abort()
+        _log("🧑‍⚖️ Vergleichsgremium-Vorsitz: Gesamtbewertung der Varianten…", 97)
+        try:
+            ctx = _synthese_befunde(experts, out, scores)
+            prompt = (
+                "Du bist der Vorsitz des Expertengremiums für einen Variantenvergleich von "
+                f"E-Maschinen ({', '.join(names)}). Die Fachexperten haben die Varianten "
+                "unabhängig voneinander verglichen.\n\n"
+                f"{ctx}\n\n"
+                "Schreibe:\n"
+                "1. Zwei Absätze Fließtext: Gesamtbewertung im Variantenvergleich — welche "
+                "Variante überzeugt fachübergreifend, wo liegen Zielkonflikte?\n"
+                "2. Danach die Aufzählung 'Top-Risiken im Vergleich' (3–5 Punkte).\n"
+                "3. Danach die Aufzählung 'Priorisierte Empfehlungen' (3–5 Punkte).\n\n"
+                "Nutze NUR Aussagen aus den Expertenbefunden — erfinde keine neuen Zahlen, "
+                "keine Überschrift vor dem ersten Absatz, keine Markdown-Tabellen, keine Floskeln.\n"
+                "Beginne direkt mit dem ersten Satz.\n"
+            )
+            s_model = _rolle_modell("SYNTHESE", base_model=model, explizit=synthese_model)
+            out["__synthese__"] = _call(prompt, model=s_model)
+            _log("  ✓ Vergleichs-Synthese fertig", None)
+        except ReportAborted:
+            raise
+        except Exception as e:
+            out["__synthese__"] = f"*Synthese nicht verfügbar: {e}*"
+            _log(f"  ⚠ Vergleichs-Synthese fehlgeschlagen: {e}", None)
+
+    _checkpoint_schreiben(checkpoint_path, out)
     _log(f"✓ Alle {n} Experten (Vergleich) fertig", 98)
     return out
 
 
-def assemble_expert_section_compare(expert_outputs: dict[str, str]) -> str:
+def assemble_expert_section_compare(expert_outputs: dict[str, Any]) -> str:
     """Vergleichende Experten-Befunde zu einem Markdown-Abschnitt zusammenfügen
-    (h2-Titel, h3 je Experte — passt in die nummerierte Berichtsstruktur)."""
-    parts = ["## 10. Agentische Experten-Bewertung der Varianten (6 Experten)\n",
-             "_Sechs Fachexperten beurteilen die Varianten vergleichend und nennen "
-             "Vor- und Nachteile je Variante._\n"]
-    for exp in _EXPERTS:
-        text = expert_outputs.get(exp["key"], "")
-        if not text:
-            continue
-        text = _normalize_text(text)
+    (h2-Titel, h3 je Experte — passt in die nummerierte Berichtsstruktur).
+    Je Experte am Ende die **Gesamtwertung**; am Ende folgen Durchschnitt und
+    Vorsitz-Synthese des Vergleichsgremiums, sofern vorhanden."""
+    scores = expert_outputs.get("__scores__") or {}
+    active = [exp for exp in _ordered_experts(expert_outputs)
+              if expert_outputs.get(exp["key"], "")]
+    n_exp = len(active)
+    parts = [
+        f"## 10. Agentische Experten-Bewertung der Varianten ({n_exp} Experten)\n",
+        f"_{n_exp} Fachexperten beurteilen die Varianten vergleichend und nennen "
+        "Vor- und Nachteile je Variante._\n",
+    ]
+    for exp in active:
+        text = _normalize_text(expert_outputs.get(exp["key"], ""))
         # exp["section"] ist eine h2-Überschrift ("## …") → auf h3 absenken
         heading = "### " + exp["section"].lstrip("# ").strip()
-        parts.append(heading + "\n\n" + text + "\n\n")
+        s = scores.get(exp["key"])
+        score_md = (f"\n**Gesamtwertung: {_score_label(s)}**\n\n" if s is not None else "")
+        parts.append(heading + "\n\n" + text + "\n\n" + score_md)
+    avg = expert_outputs.get("__durchschnitt__")
+    synth = expert_outputs.get("__synthese__") or ""
+    if synth or avg is not None:
+        avg_md = (f"_Durchschnitt der Expertenwerte: {_score_label(avg)}_\n\n" if avg is not None else "")
+        body_md = (_normalize_text(synth) + "\n") if synth else ""
+        parts.append("### Gesamtbewertung des Gremiums\n\n" + avg_md + body_md)
     return "\n".join(parts)

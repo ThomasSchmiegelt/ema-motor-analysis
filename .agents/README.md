@@ -33,8 +33,10 @@ cd ~/ai-workspace
 ./start_agent.sh 01a01998                         # dasselbe, nackte Kennung genuegt
 ```
 
-Es prüft Ollama, **nagelt das Modell auf seine ID fest** (`qwen3.8:27b-mtp-q4_K_M-ctx100k` /
-`817ccc7628e5`, seit 27.11.2026 — ein `ollama pull` unter gleichem Namen tauscht sonst still die
+Es prüft Ollama, **nagelt die bekannten 100k-Modelle auf ihre ID fest** (Vorgabe:
+`muse-glimmer-1.5:ctx100k` / `ee32382eb3a9`, 100k In/Out; außerdem per `--modell` direkt
+gepinnt: `qwen4:ctx100k` / `63edb10ce28c` und `qwen3.8:27b-mtp-q4_K_M-ctx100k` /
+`817ccc7628e5` — ein `ollama pull` unter gleichem Namen tauscht sonst still die
 Gewichte), startet den Orchestrator nur, wenn `:5000` nicht antwortet, räumt einen
 belegten Port über `fuser` frei und wartet auf die Erreichbarkeit, bevor PI
 losläuft. Alle weiteren Argumente gehen unverändert an `pi`.
@@ -44,11 +46,11 @@ Von Hand geht es genauso — nur aus `~/ai-workspace` heraus, sonst findet PI we
 
 ```bash
 export PATH="$HOME/.npm-global/bin:$PATH"
-pi --provider ollama --model qwen3.8:27b-mtp-q4_K_M-ctx100k
+pi --provider ollama --model muse-glimmer-1.5:ctx100k
 ```
 
-Im Sitzungsbetrieb wechselt `/model` (oder `Strg-L`) das Modell — `qwen3.5:9b` ist
-die schnelle Variante für einfache Abfragen.
+Im Sitzungsbetrieb wechselt `/model` (oder `Strg-L`) das Modell — `qwen4:ctx100k` und
+`qwen3.8:27b-mtp-q4_K_M-ctx100k` stehen direkt neben dem Standardmodell bereit.
 
 ## Sitzungen fortsetzen
 

@@ -27,23 +27,21 @@ OLLAMA_URL = "http://localhost:11434"
 # ema_optimize, ema_design_ai und server.py holen es hier ab, ema_experts leitet es
 # ab. Ueber CAE_LLM_MODEL umstellbar, ohne eine Zeile Code anzufassen — praktisch,
 # weil ein Modellwechsel sonst an sieben Stellen nachgezogen werden muesste.
-DEFAULT_MODEL = os.environ.get("CAE_LLM_MODEL", "qwen3.8:27b-mtp-q4_K_M-ctx100k")
+# 28.12.2026: Vorgabe auf muse-glimmer-1.5:ctx100k (100k Input / 100k Output);
+# qwen4:ctx100k und qwen3.8:27b-mtp-q4_K_M-ctx100k bleiben direkt waehlbar.
+DEFAULT_MODEL = os.environ.get("CAE_LLM_MODEL", "muse-glimmer-1.5:ctx100k")
 
-# Ebenso EIN Ort fuer die Kontextlaenge, aus zwei Gruenden:
+# Ebenso EIN Ort fuer die Kontext- und Ausgabelaenge, aus zwei Gruenden:
 #   1. ``num_ctx`` in den Optionen ueberschreibt den Wert aus dem Modelfile. Ohne
-#      diese Konstante haetten die Aufrufer den 64k-Kontext von ``qwen-gross``
-#      still wieder auf 8k…14k zurueckgeklemmt — der Modellwechsel waere wirkungslos.
+#      diese Konstante haetten die Aufrufer das 100k-Fenster still zurueckgeklemmt.
 #   2. Ollama laedt das Modell bei JEDER Aenderung von ``num_ctx`` neu (gemessen:
-#      7,1 s gegen 0,5 s bei gleichem Wert). Vier verschiedene Werte wie bisher
-#      bedeuteten einen 17-GB-Reload bei jedem Wechsel Bericht -> Chat -> Entwurf.
-# 64 k belegt zusammen mit den Gewichten 22,5 von 24 GB und laeuft noch zu 100 %
-# auf der GPU (die qwen3.5-Architektur ist hybrid: nur jede 4. Lage ist volle
-# Attention, ``full_attention_interval=4``, der Rest SSM mit konstantem Zustand —
-# deshalb kostet der KV-Cache nur ~64 kB/Token statt ~260 kB).
-# 27.11.2026: Vorgabe auf qwen3.8:27b-mtp-q4_K_M-ctx100k umgestellt (vorher qwen-gross:latest / 98304). num_ctx
-# 100000 = Wert aus dessen Modelfile, also derselbe, den PI ohne Optionen bekommt:
-# kein 17-GB-Reload beim Wechsel zwischen PI und den Routen hier (siehe 2.).
+#      7,1 s gegen 0,5 s bei gleichem Wert). Einheitliche 100000 Tokens halten
+#      PI, Hermes und alle Orchestrator-Routen auf derselben geladenen Instanz.
+# ``DEFAULT_NUM_PREDICT = 100000`` entspricht dem Modelfile von
+# ``muse-glimmer-1.5:ctx100k`` (100k In- und Output; bei API-Anbietern deckelt
+# ``ema_llm`` auf das dort hinterlegte ``maxTokens``).
 DEFAULT_NUM_CTX = int(os.environ.get("CAE_LLM_NUM_CTX", "100000"))
+DEFAULT_NUM_PREDICT = int(os.environ.get("CAE_LLM_NUM_PREDICT", "100000"))
 
 
 # ── Context extraction ──────────────────────────────────────────────────────
@@ -573,7 +571,7 @@ def call_ollama(prompt: str, model: str = DEFAULT_MODEL,
         "think":   False,
         "options": {
             "temperature": 0.4,
-            "num_predict": 8192,
+            "num_predict": DEFAULT_NUM_PREDICT,
             "num_ctx":     DEFAULT_NUM_CTX,
         },
     }).encode("utf-8")
@@ -1245,17 +1243,35 @@ def generate_report_agentic(
     model: str = DEFAULT_MODEL,
     expert_model: str | None = None,
     progress_cb=None,
+    *,
+    panel_keys: str | list[str] | tuple[str, ...] | None = None,
+    synthese: bool | None = None,
+    synthese_model: str | None = None,
+    qs: bool | None = None,
+    qs_model: str | None = None,
+    resume: bool = False,
+    abort_cb=None,
 ) -> dict:
-    """Agentic variant: run 6 expert agents first, then produce the main report.
+    """Agentic variant: run expert panel first, then produce the main report.
 
     The expert analyses are appended as a dedicated section after the
     standard 7-section report. Returns same dict as generate_report plus
-    "expert_outputs" key.
+    "expert_outputs", "expert_avg", "qs_verdict" keys.
     """
-    from ema_experts import run_expert_agents, assemble_expert_section
+    from ema_experts import (
+        ReportAborted,
+        run_expert_agents,
+        assemble_expert_section,
+        _checkpoint_schreiben,
+        _env_aktiv,
+    )
 
     def _log(msg, pct=None):
         if progress_cb: progress_cb(msg, pct)
+
+    def _check_abort():
+        if abort_cb and abort_cb():
+            raise ReportAborted("Berichtslauf abgebrochen")
 
     _log("Lade Analyse-Daten…", 2)
     ctx = build_context(project_dir)
@@ -1269,13 +1285,21 @@ def generate_report_agentic(
     if os.path.exists(mp):
         with open(mp) as f: meta = json.load(f)
 
-    # Expert agents (use expert_model or fall back to same model)
-    _log("Starte Experten-Agenten…", 5)
-    emodel = expert_model or model
+    # Expert agents (explicit expert_model -> CAE_EXPERT_MODEL -> report model)
+    _log("Starte Experten-Gremium…", 5)
+    emodel = (expert_model or "").strip() or (os.environ.get("CAE_EXPERT_MODEL") or "").strip() or model
+    ckpt_path = os.path.join(project_dir, "expert_outputs.json")
     expert_out = run_expert_agents(
         results, meta, model=emodel,
         progress_cb=lambda msg, pct: _log(f"  {msg}", None),
+        synthese=synthese,
+        panel_keys=panel_keys,
+        synthese_model=synthese_model,
+        checkpoint_path=ckpt_path,
+        resume=resume,
+        abort_cb=abort_cb,
     )
+    _check_abort()
 
     # Main report body
     _log(f"Hauptbericht ({model})…", 55)
@@ -1303,12 +1327,38 @@ def generate_report_agentic(
     if _evo:
         md_final = md_final.rstrip() + "\n\n" + _evo + "\n"
 
+    # Unabhängige QS-Prüfung (Muster: qs-pruefer, ~/hermes/batterie): Bericht vs. Rohdaten,
+    # Befunde mit Schwere A/B/C, Verdict bestanden/beanstandet/nicht prüfbar. Rechnung bleibt im Server:
+    # hier wird nur verglichen, nie neu gerechnet. Aus: qs=False / CAE_EXPERT_QS=0; Modell: qs_model / CAE_EXPERT_MODEL_QS.
+    qs_aktiv = _env_aktiv("CAE_EXPERT_QS", default=True) if qs is None else bool(qs)
+    if qs_aktiv:
+        _check_abort()
+        _log("🔍 QS-Prüfer: Stichprobe Bericht vs. Rohdaten…", 82)
+        try:
+            from ema_experts import run_qs_pruefer, assemble_qs_section
+            qs_res = run_qs_pruefer(
+                md_final, results, meta, model=emodel, qs_model=qs_model,
+                progress_cb=lambda msg, pct: _log(f"  {msg}", None),
+            )
+            qs_md = assemble_qs_section(qs_res)
+            if qs_md:
+                md_final = md_final.rstrip() + "\n\n---\n\n" + qs_md
+            expert_out["__qs__"] = qs_res
+        except ReportAborted:
+            raise
+        except Exception as e:
+            _log(f"  ⚠ QS-Prüfer fehlgeschlagen: {e}", None)
+            expert_out["__qs__"] = {"text": f"*QS-Prüfung nicht verfügbar: {e}*", "verdict": None}
+
+    _checkpoint_schreiben(ckpt_path, expert_out)
+    _check_abort()
     _log("Rendere PDF (pandoc + xelatex)…", 85)
     pdf_path = render_pdf(md_final, project_dir, out_filename="bericht_agentisch.pdf",
                          titelseite=titelseite_felder(project_dir, model, "Auslegungsbericht (Expertenrecherche)"))
     rag_md_path = _write_rag_markdown(project_dir, _prose_vf, ctx, _log)
     _log(f"✓ Agentischer Bericht: {os.path.basename(pdf_path)}", 100)
 
+    qs_v = (expert_out.get("__qs__") or {}).get("verdict") if isinstance(expert_out.get("__qs__"), dict) else None
     return {
         "pdf":            pdf_path,
         "md":             os.path.join(project_dir, "bericht.md"),
@@ -1316,6 +1366,8 @@ def generate_report_agentic(
         "model":          model,
         "expert_model":   emodel,
         "n_chars":        len(md_final),
+        "expert_avg":     expert_out.get("__durchschnitt__"),
+        "qs_verdict":     qs_v,
         "expert_outputs": expert_out,
     }
 
@@ -2473,19 +2525,40 @@ def _section_prose(model, role, task, context):
 def generate_comparison_report_agentic(project_ids, projects_root, out_dir,
                                        model: str = DEFAULT_MODEL,
                                        expert_model: str | None = None,
-                                       progress_cb=None) -> dict:
+                                       progress_cb=None,
+                                       *,
+                                       panel_keys: str | list[str] | tuple[str, ...] | None = None,
+                                       synthese: bool | None = None,
+                                       synthese_model: str | None = None,
+                                       qs: bool | None = None,
+                                       qs_model: str | None = None,
+                                       resume: bool = False,
+                                       abort_cb=None) -> dict:
     """Umfangreicher, professioneller agentischer Vergleichsbericht.
 
     Deterministisches Gerüst (Methodik mit LaTeX-Formeln, alle Tabellen, alle Bilder
     inkl. pro-Variante-Galerien für EM-Feld/Luftspalt/Verformung/Verbindung) + LLM nur
-    für gesäuberte Fließtext-Abschnitte und die 6 vergleichenden Experten."""
+    für gesäuberte Fließtext-Abschnitte und das vergleichende Experten-Gremium
+    inkl. Vorsitz-Synthese und QS-Prüfung."""
     import base64 as _b64
     import ema_compare
-    from ema_experts import run_expert_agents_compare, assemble_expert_section_compare
+    from ema_experts import (
+        ReportAborted,
+        run_expert_agents_compare,
+        assemble_expert_section_compare,
+        run_qs_pruefer,
+        assemble_qs_section,
+        _checkpoint_schreiben,
+        _env_aktiv,
+    )
 
     def _log(msg, pct=None):
         if progress_cb:
             progress_cb(msg, pct)
+
+    def _check_abort():
+        if abort_cb and abort_cb():
+            raise ReportAborted("Vergleichsbericht abgebrochen")
 
     os.makedirs(os.path.join(out_dir, "charts"), exist_ok=True)
     _log("Lade Varianten + erzeuge Vergleichs-Diagramme…", 5)
@@ -2519,15 +2592,23 @@ def generate_comparison_report_agentic(project_ids, projects_root, out_dir,
     tbl_energy  = _md_energy_table(rows)
     tbl_conn    = _md_connection_table(variants)
 
-    # 6 vergleichende Experten
-    _log("Starte 6 Experten-Agenten (vergleichend)…", 22)
-    emodel = expert_model or model
+    # Vergleichendes Experten-Gremium (inkl. Synthese, Checkpointing, Abbruch)
+    _log("Starte Experten-Gremium (vergleichend)…", 22)
+    emodel = (expert_model or "").strip() or (os.environ.get("CAE_EXPERT_MODEL") or "").strip() or model
     expert_vars = [{"name": names[i], "results": v["results"], "meta": v["meta"]}
                    for i, v in enumerate(variants)]
+    ckpt_path = os.path.join(out_dir, "expert_outputs.json")
     expert_out = run_expert_agents_compare(
         expert_vars, model=emodel,
         progress_cb=lambda msg, pct: _log(f"  {msg}", None),
+        panel_keys=panel_keys,
+        synthese=synthese,
+        synthese_model=synthese_model,
+        checkpoint_path=ckpt_path,
+        resume=resume,
+        abort_cb=abort_cb,
     )
+    _check_abort()
     expert_md = _clean_prose_keep_headings(assemble_expert_section_compare(expert_out))
 
     # LLM-Fließtext je Abschnitt (gesäubert)
@@ -2623,6 +2704,32 @@ def generate_comparison_report_agentic(project_ids, projects_root, out_dir,
                              det_reco, "", p_rank)),
     ]
 
+    md_pre_qs = "\n\n".join(c[1] for c in chapters)
+    qs_aktiv = _env_aktiv("CAE_EXPERT_QS", default=True) if qs is None else bool(qs)
+    if qs_aktiv:
+        _check_abort()
+        _log("🔍 QS-Prüfer (Vergleich): Stichprobe Bericht vs. Rohdaten…", 86)
+        try:
+            qs_res = run_qs_pruefer(
+                md_pre_qs,
+                {"varianten": expert_vars},
+                {"n_variants": len(variants), "names": names},
+                model=emodel,
+                qs_model=qs_model,
+                progress_cb=lambda msg, pct: _log(f"  {msg}", None),
+            )
+            qs_md = assemble_qs_section(qs_res)
+            if qs_md:
+                chapters.append(("12_qs", qs_md))
+            expert_out["__qs__"] = qs_res
+        except ReportAborted:
+            raise
+        except Exception as e:
+            _log(f"  ⚠ QS-Prüfer fehlgeschlagen: {e}", None)
+            expert_out["__qs__"] = {"text": f"*QS-Prüfung nicht verfügbar: {e}*", "verdict": None}
+
+    _checkpoint_schreiben(ckpt_path, expert_out)
+    _check_abort()
     _log("Rendere Kapitel einzeln + füge zusammen (pandoc + xelatex)…", 90)
     pdf_path = _render_chapters_pdf(chapters, out_dir,
                                     out_filename="vergleichsbericht_agentisch.pdf",
@@ -2632,10 +2739,14 @@ def generate_comparison_report_agentic(project_ids, projects_root, out_dir,
     with open(os.path.join(out_dir, "bericht.md"), "w", encoding="utf-8") as f:
         f.write(md_full)
     _log(f"✓ Agentischer Vergleichsbericht: {os.path.basename(pdf_path)}", 100)
+    qs_v = (expert_out.get("__qs__") or {}).get("verdict") if isinstance(expert_out.get("__qs__"), dict) else None
     return {"pdf": pdf_path, "md": os.path.join(out_dir, "bericht.md"),
             "model": model, "expert_model": emodel,
             "n_variants": len(variants), "n_chars": len(md_full),
-            "n_chapters": len(chapters), "expert_outputs": expert_out}
+            "n_chapters": len(chapters),
+            "expert_avg": expert_out.get("__durchschnitt__"),
+            "qs_verdict": qs_v,
+            "expert_outputs": expert_out}
 
 
 def _clean_prose_keep_headings(text: str) -> str:
