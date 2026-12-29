@@ -68,7 +68,9 @@ PREISE_EUR_KG = {"magnet": 55.0, "kupfer": 10.0, "stahl": 1.6,
 # Vollstahl billiger; Kupfer-Legierungen teurer, Aluminium rund ein Drittel.
 # Unbekannter Schluessel = Faktor 1,0 (der alte Preis), nie ein Fehler.
 PREIS_FAKTOR = {
-    "magnet": {"ndfeb_n35": 0.85, "ndfeb_n42": 1.0, "ndfeb_n50": 1.30, "ferrite": 0.10},
+    "magnet": {"ndfeb_n35": 0.85, "ndfeb_n42": 1.0, "ndfeb_n50": 1.30,
+               "ndfeb_n42sh": 1.35, "ndfeb_n42uh": 1.70, "ndfeb_n35eh": 2.10,
+               "ferrite": 0.10},
     "blech":  {"m250_35a": 1.25, "m270_35a": 1.0, "m400_50a": 0.85, "m800_65a": 0.70,
                "steel_s235": 0.55, "steel_42crmo4": 1.10},
     "leiter": {"cu_etp": 1.0, "cu_crZr": 1.40, "cu_ag01": 1.30, "al_1350": 0.30,

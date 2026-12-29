@@ -726,8 +726,8 @@ def build_subagent_brief(
         ),
         "V20-ELMAG": (
             f"WICHTIG: Nutze `--projekt {pid}` bei `run analyse`, damit `meta.json`, `results.json`, `motor.FCStd` und alle Charts/Bilder direkt in `{pid}` landen!\n"
-            f"Gueltige `--set`-Schluessel: `p`, `slots`, `magShape` (v|i|spm|delta|doppel_v), `statorOD`, `statorID`, `rotorOD`, `shaftD`, `axialLen`, `slotDepth`, `magWidth`, `magThick`, `magBridgeMm`, `conductorsPerSlot`, `turnsPerSlot`, `cooling` (water|air|oil), `magnet` (ndfeb_n35|ndfeb_n42|ndfeb_n42h|ndfeb_n42sh|ndfeb_n48h|ndfeb_n52), `inverterVdc`, `inverterImax`, `umrichterBezug=wicklung`, `geom.windingHeadFlare=0`, `rpm_to`.\n"
-            f"Hinweis: Bei hoher Drehzahl/Temp `ndfeb_n42sh` (150 C) statt `ndfeb_n42` (80 C) und Bruchloch/Schraegung gegen Rastmoment sowie ausreichend Statorjoch gegen Saettigung pruefen.\n"
+            f"Gueltige `--set`-Schluessel: `p`, `slots`, `magShape` (v|i|spm|delta|doppel_v), `statorOD`, `statorID`, `rotorOD`, `shaftD`, `axialLen`, `slotDepth`, `magWidth`, `magThick`, `magBridgeMm`, `conductorsPerSlot`, `turnsPerSlot`, `cooling` (water|air|oil), `magnet` (ndfeb_n35|ndfeb_n42|ndfeb_n50|ndfeb_n42sh|ndfeb_n42uh|ndfeb_n35eh|ferrite), `inverterVdc`, `inverterImax`, `umrichterBezug=wicklung`, `geom.windingHeadFlare=0`, `rpm_to`.\n"
+            f"Hinweis: Bei hoher Drehzahl/Temp `ndfeb_n42sh` (150 C), `ndfeb_n42uh` (180 C) oder `ndfeb_n35eh` (200 C) statt `ndfeb_n42` (80 C) — oder `ferrite` (250 C, guenstig) — und Bruchloch/Schraegung gegen Rastmoment sowie ausreichend Statorjoch gegen Saettigung pruefen.\n"
             f"1. Schnelle Vollanalyse inkl. EM, CAD, FEM, Thermik & allen Diagrammen direkt ins Projekt:\n"
             f"   `python3 cae_cli.py run analyse --frisch --projekt {pid} --guete schnell --wait --set ...`\n"
             f"   (oder `--from-project {pid} --projekt {pid}` falls `meta.json` schon da ist!)\n"

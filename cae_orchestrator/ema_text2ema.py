@@ -40,7 +40,7 @@ _KAEFIG = [k for k, v in _HM.items()
 import ema_schenkelpol as _SP
 _POLBEF = list(_SP.BEFESTIGUNGEN)
 _POLGEW = list(_SP.BOLZEN_AS_MM2)
-_MAG   = ["ndfeb_n35", "ndfeb_n42", "ndfeb_n50", "ferrite"]
+_MAG   = ["ndfeb_n35", "ndfeb_n42", "ndfeb_n50", "ndfeb_n42sh", "ndfeb_n42uh", "ndfeb_n35eh", "ferrite"]
 _COOL  = ["natural", "forced", "water", "oil"]
 _SHAPE = ["v", "vasym", "vv", "u", "delta", "pmasynrm", "spm", "halbach", "spoke", "bar"]
 # Maschinenart. Die Liste kommt aus ``ema_maschinenart``, damit sie nicht als

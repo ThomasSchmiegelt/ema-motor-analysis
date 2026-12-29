@@ -1083,10 +1083,15 @@ def rho_bei(mat: dict, t_c: float) -> float:
 # eintraegt, entscheidet sie ueber eine Spannung. Gelesen wird sie ueber
 # ``ema_magnetlast.dichte`` -- eine Quelle, kein Literal daneben.
 MAGNETS = {
-    "ndfeb_n35": {"label": "NdFeB N35", "Br": 1.15, "mu_r": 1.05, "T_op_max": 80,  "T_curie": 310, "rho_el": 1.4e-6, "alpha_Br": -0.0012, "density": 7500, "E": 160000, "nu": 0.24, "zug_mpa": 80,  "druck_mpa": 1050, "mech_beleg": "annahme"},
-    "ndfeb_n42": {"label": "NdFeB N42", "Br": 1.28, "mu_r": 1.05, "T_op_max": 80,  "T_curie": 310, "rho_el": 1.4e-6, "alpha_Br": -0.0012, "density": 7500, "E": 160000, "nu": 0.24, "zug_mpa": 80,  "druck_mpa": 1050, "mech_beleg": "annahme"},
-    "ndfeb_n50": {"label": "NdFeB N50", "Br": 1.40, "mu_r": 1.05, "T_op_max": 80,  "T_curie": 310, "rho_el": 1.4e-6, "alpha_Br": -0.0012, "density": 7550, "E": 160000, "nu": 0.24, "zug_mpa": 80,  "druck_mpa": 1050, "mech_beleg": "annahme"},
-    "ferrite":   {"label": "Ferrit Y30","Br": 0.40, "mu_r": 1.07, "T_op_max": 250, "T_curie": 450, "rho_el": 1.0e4,  "alpha_Br": -0.0020, "density": 4900, "E": 150000, "nu": 0.28, "zug_mpa": 40,  "druck_mpa":  700, "mech_beleg": "annahme"},
+    "ndfeb_n35":   {"label": "NdFeB N35",   "Br": 1.15, "mu_r": 1.05, "T_op_max":  80, "T_curie": 310, "rho_el": 1.4e-6, "alpha_Br": -0.0012, "density": 7500, "E": 160000, "nu": 0.24, "zug_mpa": 80, "druck_mpa": 1050, "mech_beleg": "annahme"},
+    "ndfeb_n42":   {"label": "NdFeB N42",   "Br": 1.28, "mu_r": 1.05, "T_op_max":  80, "T_curie": 310, "rho_el": 1.4e-6, "alpha_Br": -0.0012, "density": 7500, "E": 160000, "nu": 0.24, "zug_mpa": 80, "druck_mpa": 1050, "mech_beleg": "annahme"},
+    "ndfeb_n50":   {"label": "NdFeB N50",   "Br": 1.40, "mu_r": 1.05, "T_op_max":  80, "T_curie": 310, "rho_el": 1.4e-6, "alpha_Br": -0.0012, "density": 7550, "E": 160000, "nu": 0.24, "zug_mpa": 80, "druck_mpa": 1050, "mech_beleg": "annahme"},
+    # Hochtemperatur-Klassen (Traktion / High-Speed; typ. Dy/Tb-legiert,
+    # Richtwerte der Sinter-NdFeB-Klassen SH=150 °C, UH=180 °C, EH=200 °C):
+    "ndfeb_n42sh": {"label": "NdFeB N42SH", "Br": 1.28, "mu_r": 1.05, "T_op_max": 150, "T_curie": 330, "rho_el": 1.4e-6, "alpha_Br": -0.0011, "density": 7500, "E": 160000, "nu": 0.24, "zug_mpa": 80, "druck_mpa": 1050, "mech_beleg": "annahme", "temp_beleg": "klasse_sh"},
+    "ndfeb_n42uh": {"label": "NdFeB N42UH", "Br": 1.26, "mu_r": 1.05, "T_op_max": 180, "T_curie": 340, "rho_el": 1.4e-6, "alpha_Br": -0.0011, "density": 7550, "E": 160000, "nu": 0.24, "zug_mpa": 80, "druck_mpa": 1050, "mech_beleg": "annahme", "temp_beleg": "klasse_uh"},
+    "ndfeb_n35eh": {"label": "NdFeB N35EH", "Br": 1.17, "mu_r": 1.05, "T_op_max": 200, "T_curie": 350, "rho_el": 1.4e-6, "alpha_Br": -0.0010, "density": 7600, "E": 160000, "nu": 0.24, "zug_mpa": 80, "druck_mpa": 1050, "mech_beleg": "annahme", "temp_beleg": "klasse_eh"},
+    "ferrite":     {"label": "Ferrit Y30",  "Br": 0.40, "mu_r": 1.07, "T_op_max": 250, "T_curie": 450, "rho_el": 1.0e4,  "alpha_Br": -0.0020, "density": 4900, "E": 150000, "nu": 0.28, "zug_mpa": 40, "druck_mpa":  700, "mech_beleg": "annahme"},
 }
 
 # Backward-compat alias for the structural FEM helper

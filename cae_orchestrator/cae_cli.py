@@ -4284,6 +4284,47 @@ def cmd_systempaket(args) -> int:
     return EXIT_OK if gesamt_ok else 1
 
 
+def cmd_schleife(args) -> int:
+    """Geschlossene schnelle Auslegungsschleife mit muse-glimmer, Varianten-Recorder & Wirkungs-Gedaechtnis."""
+    import ema_schleife as SL
+
+    payload = _load_payload(args)
+    pid_raw = getattr(args, "projekt", None) or getattr(args, "from_project", None) or ""
+    pdir = _projekt_pfad(pid_raw) if pid_raw else ""
+    pid = os.path.basename(pdir) if pdir else ""
+
+    target = {
+        "P_kW": float(args.ziel_kw),
+        "T_Nm": float(args.ziel_nm),
+        "rpm_basis": float(args.rpm_basis),
+        "rpm_max": float(args.rpm_max),
+        "rpm_burst": float(args.rpm_burst),
+    }
+    res = SL.lauf_schleife(
+        payload, target,
+        pid=pid, pdir=pdir,
+        runden=args.runden, batch=args.batch,
+        model=args.modell, ohne_llm=bool(args.ohne_llm),
+    )
+    if args.csv and pdir:
+        SL.exportiere_csv(os.path.join(pdir, "varianten.jsonl"), args.csv)
+    b = res["best"]
+    print("\n=== BESTE VARIANTE ===")
+    print(SL._kurz_zeile(b))
+    print(f"Gespeichert: {res['n_varianten']} Varianten -> {res['global_varianten']}")
+    if res["csv_pfad"]:
+        print(f"Trainings-CSV: {res['csv_pfad']}")
+    if res["sensitivitaeten"]:
+        print("\nGemessene Wirkungen:")
+        for z in res["sensitivitaeten"]:
+            print(z)
+    print(f"\nBestaetigungslauf:\n  {res['empfohlener_lauf']}")
+
+    if args.json:
+        emit(res, args)
+    return EXIT_OK if res["all_ok"] else 1
+
+
 def cmd_luftspalt(args) -> int:
     """FluidX3D-Luftspaltstroemung + Oelnebel (Taylor-Couette, MOVING_BOUNDARIES + SUBGRID + PARTICLES)."""
     import ema_fluidx3d_luftspalt as LS
@@ -6299,6 +6340,23 @@ def build_parser() -> argparse.ArgumentParser:
     _add_ablage(s)
     _add_globals(s, json_hilfe="Ausgabe als JSON")
     s.set_defaults(fn=cmd_systempaket)
+
+    s = sub.add_parser("schleife",
+                       help="Geschlossene Auslegungsschleife (muse-glimmer + Varianten-Recorder + Sensitivitaeten)")
+    _basis(s)
+    s.add_argument("--projekt", help="Projektkennung fuer varianten.jsonl / varianten.csv")
+    s.add_argument("--ziel-kw", type=float, default=200.0, help="Zielleistung kW (200)")
+    s.add_argument("--ziel-nm", type=float, default=350.0, help="Zielmoment Nm (350)")
+    s.add_argument("--rpm-basis", type=float, default=5500.0, help="Eckdrehzahl 1/min (5500)")
+    s.add_argument("--rpm-max", type=float, default=20000.0, help="Maximaldrehzahl 1/min (20000)")
+    s.add_argument("--rpm-burst", type=float, default=20000.0, help="Berstdrehzahl 1/min (20000)")
+    s.add_argument("--runden", type=int, default=8, help="Zahl der LLM-Schleifenrunden (8)")
+    s.add_argument("--batch", type=int, default=4, help="Varianten je Runde (4)")
+    s.add_argument("--modell", default=os.environ.get("CAE_LLM_MODEL", "muse-glimmer-1.5:ctx100k"))
+    s.add_argument("--ohne-llm", action="store_true", help="nur deterministische Heuristik (ohne Ollama)")
+    s.add_argument("--csv", default="", help="optionaler zusaetzlicher CSV-Exportpfad")
+    _add_globals(s, json_hilfe="vollstaendig als JSON")
+    s.set_defaults(fn=cmd_schleife)
 
     s = sub.add_parser("luftspalt",
                        help="FluidX3D Luftspalt-Stroemung & Oelnebel (Taylor-Couette + PARTICLES)")
