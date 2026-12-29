@@ -825,6 +825,37 @@ def cmd_run(args) -> int:
     # nicht zur Maschine passt, faellt sonst erst am Bericht auf.
     if args.stage in ("analyse",):
         print("  " + _lastfall_zeile(payload))
+        # Schneller Saettigungs-Vorcheck (ms, vor ~8-10 min FreeCAD/FEM):
+        # warnt bei >100 % Zahn-/Jochsaettigung und nennt passende Windungszahl.
+        try:
+            import ema_analysis as _EA
+            import ema_saettigung as _ES
+            import ema_fluss as _EF
+            _g = payload.get("geom") or {}
+            if _g and _EF.flussweg(_g) == "radial":
+                _bg = float(_EA._analytical_Bgap(_g))
+                _ax = float(payload.get("axial_len") or _g.get("axialLen") or 80.0)
+                _rpm = float(payload.get("rpm_to") or payload.get("rpm_from") or 0.0)
+                _last = float(payload.get("load_nm") or 0.0)
+                _iq, _id = (0.0, 0.0)
+                if _rpm > 0 and _last > 0:
+                    _iq, _id = _EA.estimate_dq_currents(
+                        _g, _rpm, _last, b_gap_t=_bg,
+                        rpm_base=float(payload.get("rpm_from") or _rpm))
+                _sa = _ES.bewerten(_g, _ax, _bg, _iq, _id, payload.get("stator_lam") or "m270_35a")
+                if _sa.get("gesaettigt"):
+                    print(
+                        f"  ⚠ Saettigungs-Vorcheck: {_sa['engstelle'].upper()} bei "
+                        f"{_sa['wert_T']:.2f} T / {_sa['B_sat_T']:.2f} T "
+                        f"({_sa['ausnutzung'] * 100:.0f} % ausgenutzt, {_sa['blech']}) — "
+                        f"lineares Modell wird zu optimistisch! Hebel: groesserer statorOD/axialLen, "
+                        f"breiterer Zahn/groesseres Joch oder weniger B_gap/Magnet."
+                    )
+                if int(_g.get("turnsPerSlot") or 0) == 0:
+                    print("  Hinweis: turnsPerSlot=0 (Bezugswicklung 1 Wdg/Nut) — "
+                          "fuer Umrichter-Anpassung spaeter 'sicherheit' oder 'umrichter' pruefen.")
+        except Exception:                                    # noqa: BLE001
+            pass
 
     if getattr(args, "dry_run", False):
         print(f"[Probelauf — {path} NICHT aufgerufen]")
@@ -4160,6 +4191,98 @@ def cmd_platine(args) -> int:
     return EXIT_OK
 
 
+def cmd_systempaket(args) -> int:
+    """Komplettsystem-Abschluss in einem Aufruf: Getriebe + Umrichter + B6-Platine.
+
+    Spart drei getrennte Runden nach dem Motorlauf (~16 s zusammen):
+      1) getriebe --from-project <pid> --uebernehmen
+      2) umrichter --from-project <pid> --bilder
+      3) platine --projekt <pid> --aktion bauen --layout <layout>
+    """
+    pid_raw = getattr(args, "projekt", None) or getattr(args, "from_project", None) or ""
+    if not pid_raw:
+        return _die("Bitte --projekt <pid> angeben.", EXIT_USAGE)
+    pdir = _projekt_pfad(pid_raw)
+    if not pdir:
+        return _die(f"Projekt '{pid_raw}' nicht gefunden.", EXIT_USAGE)
+    pid = os.path.basename(pdir)
+
+    meta_pfad = os.path.join(pdir, "meta.json")
+    res_pfad = os.path.join(pdir, "results.json")
+    payload: dict = {}
+    summary: dict = {}
+    if os.path.isfile(meta_pfad):
+        try:
+            payload = (json.load(open(meta_pfad, encoding="utf-8")) or {}).get("payload") or {}
+        except (OSError, ValueError):
+            payload = {}
+    if os.path.isfile(res_pfad):
+        try:
+            summary = (json.load(open(res_pfad, encoding="utf-8")) or {}).get("summary") or {}
+        except (OSError, ValueError):
+            summary = {}
+
+    # Moment & Drehzahl sinnvoll bestimmen (explizit > results/meta)
+    T_mot = args.moment
+    if T_mot is None:
+        T_mot = float(summary.get("T_peak_max_Nm") or payload.get("load_nm") or 0.0)
+    n_mot = args.drehzahl
+    if n_mot is None:
+        n_mot = float(payload.get("rpm_to") or summary.get("max_safe_rpm")
+                      or payload.get("rpm_from") or 0.0)
+    i_gear = float(args.i or ((payload.get("vehicle") or {}).get("gear_ratio") or 9.5))
+
+    zeilen = [f"SYSTEMPAKET  {pid}",
+              f"  Basis: T={T_mot:.1f} Nm, n={n_mot:.0f} 1/min, Getriebe {args.art} i={i_gear:.2f}"]
+    ergebnisse: dict = {"projekt": pid, "basis": {"T_Nm": T_mot, "n_1pmin": n_mot, "i": i_gear}}
+    gesamt_ok = True
+
+    def _run_sub(sub_args: list[str], name: str) -> tuple[int, str]:
+        cmd = [sys.executable, os.path.abspath(__file__), "--url", args.url] + sub_args
+        r = subprocess.run(cmd, cwd=os.path.dirname(os.path.abspath(__file__)),
+                           capture_output=True, text=True, timeout=180)
+        out = (r.stdout + ("\n" + r.stderr if r.stderr.strip() else "")).strip()
+        ergebnisse[name] = {"rc": r.returncode, "ausgabe": out[-3000:]}
+        return r.returncode, out
+
+    # 1) Getriebe
+    if T_mot > 0 and n_mot > 0:
+        g_args = ["getriebe", "--from-project", pid, "--art", args.art,
+                  "--stufen", str(args.stufen), "--i", str(i_gear),
+                  "--verzahnung", args.verzahnung,
+                  "--moment", str(T_mot), "--drehzahl", str(n_mot),
+                  "--uebernehmen"]
+        rc_g, out_g = _run_sub(g_args, "getriebe")
+        zeilen += ["", f"--- 1) GETRIEBE (rc={rc_g}) ---", out_g[-1800:]]
+        if rc_g != 0:
+            gesamt_ok = False
+    else:
+        zeilen += ["", "--- 1) GETRIEBE uebersprungen (kein Moment/Drehzahl) ---"]
+        gesamt_ok = False
+
+    # 2) Umrichter
+    u_args = ["umrichter", "--from-project", pid, "--anzahl", str(args.anzahl), "--bilder"]
+    rc_u, out_u = _run_sub(u_args, "umrichter")
+    zeilen += ["", f"--- 2) UMRICHTER (rc={rc_u}) ---", out_u[-1200:]]
+    if rc_u != 0:
+        gesamt_ok = False
+
+    # 3) Platine (B6-Leistungselektronik)
+    p_args = ["platine", "--projekt", pid, "--aktion", "bauen", "--layout", args.layout]
+    rc_p, out_p = _run_sub(p_args, "platine")
+    zeilen += ["", f"--- 3) PLATINE (rc={rc_p}) ---", out_p[-1600:]]
+    if rc_p != 0:
+        gesamt_ok = False
+
+    text = "\n".join(zeilen)
+    _ablegen(args, "systempaket", text, daten=ergebnisse, ok=gesamt_ok, pid=pid)
+    if args.json:
+        emit({"ok": gesamt_ok, **ergebnisse}, args)
+    else:
+        print(text)
+    return EXIT_OK if gesamt_ok else 1
+
+
 def cmd_luftspalt(args) -> int:
     """FluidX3D-Luftspaltstroemung + Oelnebel (Taylor-Couette, MOVING_BOUNDARIES + SUBGRID + PARTICLES)."""
     import ema_fluidx3d_luftspalt as LS
@@ -6157,6 +6280,24 @@ def build_parser() -> argparse.ArgumentParser:
     _add_ablage(s)
     _add_globals(s, json_hilfe="Ausgabe als JSON")
     s.set_defaults(fn=cmd_platine)
+
+    s = sub.add_parser("systempaket",
+                       help="Komplettsystem-Abschluss: Getriebe + Umrichter + B6-Platine in einem Aufruf (~16 s)")
+    _basis(s)
+    s.add_argument("--projekt", help="Motor-Projektkennung ('last' = juengstes Projekt)")
+    s.add_argument("--art", default="planeten",
+                   choices=("stirnrad", "planeten", "kegelrad", "schnecke"))
+    s.add_argument("--stufen", type=int, default=1, choices=(1, 2))
+    s.add_argument("--i", type=float, default=None, help="Getriebeuebersetzung (Vorgabe: meta oder 9.5)")
+    s.add_argument("--verzahnung", default="schraeg", choices=("gerade", "schraeg", "pfeil"))
+    s.add_argument("--moment", type=float, default=None, help="Eingangsmoment Nm (Vorgabe: results/meta)")
+    s.add_argument("--drehzahl", type=float, default=None, help="Eingangsdrehzahl 1/min (Vorgabe: results/meta)")
+    s.add_argument("--anzahl", type=int, default=1, help="Anzahl Umrichtermodule (1-8)")
+    s.add_argument("--layout", default="rohr",
+                   choices=("rohr", "linear", "stapel", "tube_radial", "stack"))
+    _add_ablage(s)
+    _add_globals(s, json_hilfe="Ausgabe als JSON")
+    s.set_defaults(fn=cmd_systempaket)
 
     s = sub.add_parser("luftspalt",
                        help="FluidX3D Luftspalt-Stroemung & Oelnebel (Taylor-Couette + PARTICLES)")

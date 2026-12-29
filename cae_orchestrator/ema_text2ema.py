@@ -369,6 +369,7 @@ SCHEMA = {
     "cooling":    {"kind": "enum", "opts": _COOL, "def": "water",    "desc": "Kühlung"},
     "rpm_from":   {"kind": "num", "lo": 100, "hi": 25000, "def": 5000,  "desc": "Basisdrehzahl / Auslegungsdrehzahl [U/min]"},
     "rpm_to":     {"kind": "num", "lo": 500, "hi": 50000, "def": 20000, "desc": "Maximaldrehzahl [U/min]"},
+    "rpm_burst":  {"kind": "num", "lo": 0,   "hi": 60000, "def": 0, "geom": False, "adv": True, "desc": "Geforderte Berstdrehzahl [U/min] (0 = nicht gesondert geprueft)"},
     "load_nm":    {"kind": "num", "lo": 0,   "hi": 1000,  "def": 120,   "desc": "Auslegungs-Lastmoment [Nm]"},
     "T_ambient":  {"kind": "num", "lo": -40, "hi": 80,    "def": 25,    "desc": "Umgebungstemperatur [°C]"},
 

@@ -4969,10 +4969,31 @@ def run_pipeline(data: dict, state: dict, frames: list,
                 if _zweit.get("max_von_mises_MPa"):
                     _zweit["ersatz_fuer"] = "freecad"
                     _zweit["fehlgrund_freecad"] = _grund
+                    # Dieselbe Sicherheitsfaktor-Berechnung wie im direkten
+                    # eigener-Rechensatz-Zweig oben -- sonst bleibt
+                    # summary.safety_factor_fem trotz gerechneter CalculiX-FEM null
+                    # (s. BEFUNDE.md, 29.12.2026).
+                    _notch = _zweit.get("notch_peak_MPa")
+                    _st5 = rotor_stress_check(geom, mat, {"n_max": rpm_fem})
+                    _pk_an = float(_st5["sigma_peak_MPa"])
+                    _pk_fm = float(_notch) if _notch else 0.0
+                    _peak = max(_pk_fm, _pk_an)
+                    _sf_v = mat["yield_mpa"] / _peak if _peak > 0 else None
+                    _zweit.update({
+                        "safety_factor": round(_sf_v, 3) if _sf_v else None,
+                        "yield_mpa": mat["yield_mpa"],
+                        "material": mat["label"],
+                        "rpm": rpm_fem,
+                        "stress_peak_gate_MPa": round(_peak, 1),
+                        "stress_peak_fem_p99_MPa": round(_pk_fm, 1),
+                        "stress_peak_analytic_MPa": round(_pk_an, 1),
+                        "structural_sf_target": SF_TARGET,
+                    })
                     fem_r = _zweit
                     _log(state, f"✓ eigener Rechensatz eingesprungen: "
                                 f"{_zweit['max_von_mises_MPa']:.0f} MPa Rohmax, "
-                                f"P99 {_zweit.get('notch_peak_MPa', 0):.0f} MPa — "
+                                f"P99 {_pk_fm:.0f} MPa, Ring×Kt {_pk_an:.0f} MPa → "
+                                f"SF = {(_sf_v or 0):.2f} (Ziel ≥ {SF_TARGET}) — "
                                 f"MIT Magnettaschen, im Gegensatz zu Lamé.", 88)
                 else:
                     _log(state, "   auch der eigene Rechensatz lieferte nichts "

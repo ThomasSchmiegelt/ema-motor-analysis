@@ -1300,18 +1300,25 @@ class Kopf:
         # groebere Luftspaltwelle. Genau deshalb laesst sich damit entscheiden.
         if schleifen:
             zusatz += (
-                f"ARBEITSWEISE: fahre die ersten {schleifen} Auslegungsrunden im "
-                f"ENTWURFSMODUS -- 'run analyse ... --guete entwurf' (Minuten statt "
-                f"Stunden; gleiche Kennwerte, nur groebere Bilder). Nach jeder Runde "
-                f"'sicherheit --from-project <pid>' und daraus die naechste Aenderung "
-                f"ableiten. Erst wenn ein Stand alle Kriterien haelt, EINEN Lauf mit "
+                f"ARBEITSWEISE: Erst SCHNELL, dann genau! Pruefe Geometrie, Berstfestigkeit "
+                f"und Saettigung zuerst mit schnellen Werkzeugen (Sekunden): "
+                f"'screen', 'rotor-check', 'auslegen', 'sicherheit', 'leistung'. "
+                f"Nutze dann bis zu {schleifen} Auslegungsrunden im ENTWURFSMODUS "
+                f"('run analyse ... --guete entwurf' — ~5-10 min; moeglichst nur 1x pro "
+                f"ausgewaehlter Vor-Auslegung). Nach jedem Lauf 'sicherheit --from-project <pid>'. "
+                f"Fuer ein Komplettsystem (Getriebe + Umrichter + B6-Platine) nutze direkt "
+                f"'cae_cli.py systempaket --projekt <pid>' (~16 s fuer alle drei). "
+                f"Lies NIEMALS ema_*.py-Quelltext, um die Bedienung zu erraten — nutze "
+                f"ausschliesslich 'cae_cli.py hilfe <verb>'. "
+                f"Erst wenn ein Stand alle Kriterien haelt, EINEN Lauf mit "
                 f"'--guete detail' -- das ist die Zahl, die in den Bericht geht. Zaehle "
                 f"die Runden mit und sag, in welcher du bist. Brauchst du mehr als "
                 f"{schleifen} Runden, sag das und frag, statt stillschweigend "
                 f"weiterzulaufen. ")
         else:
             zusatz += ("ARBEITSWEISE: keine Entwurfsschleifen vorgegeben — rechne "
-                       "gleich mit '--guete detail'. ")
+                       "gleich mit '--guete detail'. Lies NIEMALS ema_*.py-Quelltext "
+                       "zur Bedienung — nutze 'cae_cli.py hilfe <verb>'. ")
         # Ueber die Welle entscheidest DU, und zwar gemessen:
         zusatz += ("Ob die Maschine eine Vollwelle braucht, entscheidest du selbst und "
                    "MISST es: 'python3 cae_orchestrator/cae_cli.py welle --from-project "

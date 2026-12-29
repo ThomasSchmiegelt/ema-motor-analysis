@@ -164,17 +164,23 @@ def pruefen(results: dict, meta: dict | None = None) -> dict:
 
     # ── Festigkeit ───────────────────────────────────────────────────────────
     sf = s.get("safety_factor_fem")
+    _sf_quelle = "summary.safety_factor_fem"
+    if not isinstance(sf, (int, float)):
+        _sf_fb = (results.get("structural_fem") or {}).get("safety_factor")
+        if isinstance(_sf_fb, (int, float)):
+            sf = _sf_fb
+            _sf_quelle = "structural_fem.safety_factor"
     basis = s.get("structural_basis") or ""
     if isinstance(sf, (int, float)):
         if sf < SF_VERSAGEN:
             krit.append(_k("festigkeit", False,
                            f"FEM-Sicherheitsfaktor {sf:.2f} — der Rotor fliesst bei "
                            f"{s.get('fem_rpm', '?')} U/min", sf, SF_VERSAGEN,
-                           schwere="versagen", quelle="summary.safety_factor_fem"))
+                           schwere="versagen", quelle=_sf_quelle))
         else:
             krit.append(_k("festigkeit", sf >= SF_ZIEL,
                            f"FEM-Sicherheitsfaktor {sf:.2f} (gefordert {SF_ZIEL:.1f})",
-                           sf, SF_ZIEL, quelle="summary.safety_factor_fem"))
+                           sf, SF_ZIEL, quelle=_sf_quelle))
     elif basis == "scheibe":
         # ⊙ Die SCHEIBE hat keine Struktur-FEM und braucht auch keine: ihre
         # beiden Lasten sind andere (axialer Anzug -> Durchbiegung,
@@ -300,6 +306,27 @@ def pruefen(results: dict, meta: dict | None = None) -> dict:
                        f"sichere Drehzahl {msr:.0f} 1/min gegen Betriebsmaximum "
                        f"{rpm_to:.0f} 1/min", msr, rpm_to, "1/min",
                        quelle="summary.max_safe_rpm"))
+
+    # ── Berstdrehzahl (optional explizit oder als 1,2 × rpm_to pruefbar) ─────
+    rpm_burst = payload.get("rpm_burst")
+    if isinstance(rpm_burst, (int, float)) and rpm_burst > 0:
+        if isinstance(msr, (int, float)) and msr > 0:
+            ok_b = msr >= rpm_burst
+            krit.append(_k("berstdrehzahl", ok_b,
+                           f"sichere Drehzahl {msr:.0f} 1/min gegen geforderte "
+                           f"Berstdrehzahl {rpm_burst:.0f} 1/min"
+                           + ("" if ok_b else " — Rotorwerkstoff pruefen (z. B. steel_42crmo4) "
+                              "oder Betriebs-rpm_to / Rotor-OD absenken"),
+                           msr, float(rpm_burst), "1/min",
+                           schwere=("verletzt" if not ok_b else "hinweis"),
+                           quelle="summary.max_safe_rpm / payload.rpm_burst"))
+        elif isinstance(rpm_to, (int, float)) and rpm_to > rpm_burst:
+            krit.append(_k("berstdrehzahl", False,
+                           f"Betriebsmaximum {rpm_to:.0f} 1/min liegt UEBER der "
+                           f"Berstdrehzahl {rpm_burst:.0f} 1/min",
+                           float(rpm_to), float(rpm_burst), "1/min",
+                           schwere="versagen",
+                           quelle="payload.rpm_to / payload.rpm_burst"))
 
     # ── Drehzahl, die der Fahrzyklus WIRKLICH verlangt ───────────────────────
     if isinstance(msr, (int, float)) and msr > 0:

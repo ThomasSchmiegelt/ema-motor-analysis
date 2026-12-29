@@ -871,6 +871,11 @@ with tempfile.TemporaryDirectory() as _tmp:
         A.PROJEKTE = _alt
 
 
+print("\n12. Systemzusatz verlangt Fast-First, systempaket und kein ema_*.py-Lesen")
+_sz = A.PiKopf().systemzusatz("demo", {}, 3)
+pruefe("systempaket" in _sz and "NIEMALS ema_*.py" in _sz and "screen" in _sz,
+       "systemzusatz nennt Fast-First, systempaket und verbietet Quelltext-Lesen")
+
 print("\n" + "=" * 60)
 print(f"{_n_ok} bestanden, {_n_bad} fehlgeschlagen")
 sys.exit(1 if _n_bad else 0)
