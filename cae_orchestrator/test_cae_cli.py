@@ -575,7 +575,7 @@ def test_systempaket_verb_und_subprocess():
     import tempfile
     from unittest.mock import patch, MagicMock
     # Sicherstellen, dass subprocess im Modul importiert ist (Regression E-94)
-    assert hasattr(C, "subprocess"), "subprocess fehlt in cae_cli.py"
+    assert hasattr(cae_cli, "subprocess"), "subprocess fehlt in cae_cli.py"
     with tempfile.TemporaryDirectory() as tmp:
         pid = "20261229_Test_Syspaket"
         pdir = os.path.join(tmp, pid)
@@ -587,10 +587,14 @@ def test_systempaket_verb_und_subprocess():
         calls = []
 
         def fake_run(cmd, **kw):
-            calls.append(cmd)
+            if any("cae_cli.py" in str(x) for x in cmd):
+                calls.append(cmd)
+                verb = cmd[4]
+            else:
+                verb = "other"
             m = MagicMock()
             m.returncode = 0
-            m.stdout = f"OK {cmd[4]}"
+            m.stdout = f"OK {verb}"
             m.stderr = ""
             return m
 
@@ -600,13 +604,13 @@ def test_systempaket_verb_und_subprocess():
             moment=None, drehzahl=None, anzahl=1, layout="rohr",
             ohne_ablage=False, json=False,
         )
-        alt_proj = C._projekt_pfad
-        C._projekt_pfad = lambda name: pdir if name == pid else None
+        alt_proj = cae_cli._projekt_pfad
+        cae_cli._projekt_pfad = lambda name: pdir if name == pid else None
         try:
-            with patch.object(C.subprocess, "run", side_effect=fake_run):
-                rc = C.cmd_systempaket(args)
+            with patch.object(cae_cli.subprocess, "run", side_effect=fake_run):
+                rc = cae_cli.cmd_systempaket(args)
         finally:
-            C._projekt_pfad = alt_proj
+            cae_cli._projekt_pfad = alt_proj
         assert rc == 0, f"systempaket rc={rc}"
         assert [c[4] for c in calls] == ["getriebe", "umrichter", "platine"], calls
         rechn = os.path.join(pdir, "rechnungen")
