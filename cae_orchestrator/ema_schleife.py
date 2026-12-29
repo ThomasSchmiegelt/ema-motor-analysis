@@ -48,9 +48,11 @@ DEFAULT_MODEL = os.environ.get("CAE_LLM_MODEL", "muse-glimmer-1.5:ctx100k")
 SEARCH_BOUNDS = {
     "statorOD": (180.0, 480.0, float),
     "statorID": (120.0, 340.0, float),
+    "airgap": (0.6, 3.0, float),
     "axialLen": (60.0, 560.0, float),
     "slotDepth": (12.0, 50.0, float),
     "slotWidthRatio": (0.20, 0.65, float),
+    "shaftBoreD": (0.0, 180.0, float),
     "magWidth": (16.0, 60.0, float),
     "magThick": (3.0, 14.0, float),
     "magAngle": (90.0, 150.0, float),
@@ -59,6 +61,7 @@ SEARCH_BOUNDS = {
 }
 SEARCH_ENUMS = {
     "magShape": ["v", "vv", "u", "spoke"],
+    "windingType": ["hairpin", "rundraht"],
     "magnet": ["ndfeb_n35", "ndfeb_n42", "ndfeb_n50", "ndfeb_n42sh", "ndfeb_n42uh", "ndfeb_n35eh", "ferrite"],
     "rotor_lam": ["steel_42crmo4", "m270_35a", "m400_50a"],
     "stator_lam": ["m250_35a", "m270_35a", "m400_50a", "m800_65a"],
@@ -69,8 +72,9 @@ VALID_SLOTS = (12, 18, 24, 30, 36, 42, 48, 54, 60, 72)
 
 CSV_COLUMNS = [
     "ts", "projekt", "werkzeug_hash", "quelle", "runde",
-    "machineType", "p", "slots", "magShape", "statorOD", "statorID",
-    "rotorOD", "axialLen", "slotDepth", "slotWidthRatio", "magWidth",
+    "machineType", "p", "slots", "magShape", "windingType",
+    "statorOD", "statorID", "rotorOD", "airgap", "shaftD", "shaftBoreD",
+    "axialLen", "slotDepth", "slotWidthRatio", "magWidth",
     "magThick", "magAngle", "magnet", "rotor_lam", "stator_lam", "cooling",
     "rpm_from", "rpm_to", "rpm_burst", "load_nm",
     "B_gap_T", "Kt_Nm_per_A", "T_peak_Nm", "P_max_kW",
@@ -79,7 +83,7 @@ CSV_COLUMNS = [
     "saettigung_pct", "saettigung_engstelle", "P_total_W",
     "mass_g", "preis_rel_eur",
     "g_festigkeit", "g_berst", "g_steg", "g_magnet_t", "g_wicklung_t",
-    "g_saettigung", "g_ziel_p", "g_ziel_t",
+    "g_saettigung", "g_nut_passt", "g_ziel_p", "g_ziel_t",
     "n_gates_ok", "n_gates_total", "all_ok", "score", "error",
 ]
 
@@ -114,6 +118,8 @@ def _apply_cand(base_payload: dict, cand: dict, target: dict) -> dict:
     p["load_nm"] = float(target["T_Nm"])
 
     for k, v in cand.items():
+        if k == "airgap":
+            continue  # wird unten konsistent auf rotorOD abgebildet
         if k in SEARCH_BOUNDS:
             lo, hi, typ = SEARCH_BOUNDS[k]
             vv = _clamp(v, lo, hi, typ)
@@ -121,7 +127,7 @@ def _apply_cand(base_payload: dict, cand: dict, target: dict) -> dict:
             if k == "axialLen":
                 p["axial_len"] = vv
         elif k in SEARCH_ENUMS and v in SEARCH_ENUMS[k]:
-            if k == "magShape":
+            if k in ("magShape", "windingType"):
                 g[k] = v
             else:
                 p[k] = v
@@ -130,15 +136,20 @@ def _apply_cand(base_payload: dict, cand: dict, target: dict) -> dict:
     if float(target.get("rpm_burst") or 0.0) >= 16000.0:
         p["rotor_lam"] = "steel_42crmo4"
 
-    # Geometrische Konsistenz sicherstellen (Luftspalt 0.7 mm, Nut passt in Joch)
+    # Geometrische Konsistenz sicherstellen (Luftspalt variabel 0.6..3.0 mm, Hohlwelle >=4 mm Wand)
     od = float(g.get("statorOD") or 300.0)
     sid = float(g.get("statorID") or 190.0)
     sid = max(100.0, min(sid, od - 40.0))
-    gap = 0.7
+    gap = _clamp(cand.get("airgap", 0.7), 0.6, 3.0, float)
     g["statorOD"] = round(od, 2)
     g["statorID"] = round(sid, 2)
     g["rotorOD"] = round(sid - 2.0 * gap, 2)
-    g["shaftD"] = round(max(30.0, min(float(g.get("shaftD") or 60.0), sid * 0.42)), 2)
+    shaft_d = round(max(30.0, min(float(g.get("shaftD") or 60.0), sid * 0.42)), 2)
+    g["shaftD"] = shaft_d
+    # Hohlwelle explizit beruecksichtigen (min. 4 mm Wandstaerke -> shaftBoreD <= shaftD - 8)
+    raw_bore = float(cand.get("shaftBoreD", g.get("shaftBoreD") or 0.0))
+    g["shaftBoreD"] = round(max(0.0, min(raw_bore, max(0.0, shaft_d - 8.0))), 2)
+    g.setdefault("windingType", "hairpin")
     max_sd = max(10.0, (od - sid) / 2.0 - 12.0)
     g["slotDepth"] = round(min(float(g.get("slotDepth") or 25.0), max_sd), 2)
     p["axial_len"] = float(g.get("axialLen") or p.get("axial_len") or 120.0)
@@ -162,9 +173,13 @@ def _extract_params(payload: dict) -> dict:
         "p": int(g.get("p") or 4),
         "slots": int(g.get("slots") or 36),
         "magShape": g.get("magShape", "v"),
+        "windingType": g.get("windingType", "hairpin"),
         "statorOD": float(g.get("statorOD") or 280),
         "statorID": float(g.get("statorID") or 190),
         "rotorOD": float(g.get("rotorOD") or 188.6),
+        "airgap": round((float(g.get("statorID") or 190) - float(g.get("rotorOD") or 188.6)) / 2.0, 3),
+        "shaftD": float(g.get("shaftD") or 60),
+        "shaftBoreD": float(g.get("shaftBoreD") or 0.0),
         "axialLen": float(g.get("axialLen") or payload.get("axial_len") or 120),
         "slotDepth": float(g.get("slotDepth") or 25),
         "slotWidthRatio": float(g.get("slotWidthRatio") or 0.5),
@@ -198,6 +213,7 @@ def bewerte_variante(
     import ema_saettigung as ES
     import ema_screen as SC
     import ema_thermal as TH
+    import ema_wicklung as WK
 
     params = _extract_params(payload)
     geom = payload["geom"]
@@ -309,6 +325,13 @@ def bewerte_variante(
             "mass_g": round(mass_g, 0),
             "preis_rel_eur": round(preis_eur, 1),
         }
+        # Nut-Passung pruefen (wie in der echten Pipeline — kein unbaubarer Hairpin!)
+        try:
+            nut = WK.nutgeometrie(geom)
+            nut_passt = bool(nut.get("passt", True))
+        except Exception:
+            nut_passt = False
+
         gates = {
             "g_festigkeit": sf_burst >= 1.5,
             "g_berst": max_safe >= rpm_burst,
@@ -316,6 +339,7 @@ def bewerte_variante(
             "g_magnet_t": t_mag <= t_mag_lim,
             "g_wicklung_t": t_wind <= 180.0,
             "g_saettigung": sat_pct <= 100.0,
+            "g_nut_passt": nut_passt,
             "g_ziel_p": p_max_kw >= P_target * 0.95,
             "g_ziel_t": t_peak_nm >= T_target * 0.95,
         }
@@ -324,6 +348,8 @@ def bewerte_variante(
 
         # Glatte Straffunktion (je kleiner der Abstand zu Ziel & Toren, desto hoeher der Score)
         pen = 0.0
+        if not nut_passt:
+            pen += 90.0
         if sf_burst < 1.5:
             pen += 120.0 * (1.5 - sf_burst)
         if steg_sf < 1.5:
@@ -339,8 +365,8 @@ def bewerte_variante(
         pen += 12.0 * max(0.0, (p_max_kw - P_target) / max(1.0, P_target))
         pen += 80.0 * max(0.0, (T_target - t_peak_nm) / max(1.0, T_target))
         pen += 10.0 * max(0.0, (t_peak_nm - T_target) / max(1.0, T_target))
-        # Kompaktheit & Kosten
-        pen += 0.45 * (mass_g / 1000.0)
+        # Leichtbau & Kosten (staerkere Masse-Gewichtung gegen 300-kg-Loesungen!)
+        pen += 0.90 * (mass_g / 1000.0)
         pen += 0.04 * preis_eur
 
         rec["metrics"] = metrics
@@ -495,15 +521,18 @@ def _ollama_vorschlaege(
         + "\n".join(f"  - {_kurz_zeile(r)}" for r in recent) + "\n\n"
         f"Schlage genau {n} VERSCHIEDENE, GEZIELTE neue Kandidaten als JSON-Array vor "
         f"(NUR das JSON-Array, kein Text davor/danach!). Erlaubte Keys:\n"
-        f"statorOD (180..480), statorID (120..340), axialLen (60..560), slotDepth (12..50), "
-        f"slotWidthRatio (0.20..0.65), magWidth (16..60), magThick (3..14), magAngle (90..150), "
+        f"statorOD (180..480), statorID (120..340), airgap (0.6..3.0), axialLen (60..560), "
+        f"slotDepth (12..50), slotWidthRatio (0.20..0.65), shaftBoreD (0..180, Hohlwelle spart Gewicht!), "
+        f"magWidth (16..60), magThick (3..14), magAngle (90..150), "
         f"p (2..10), slots (12,18,24,30,36,42,48,54,60,72), "
-        f"magShape (v|vv|u|spoke), magnet (ndfeb_n35|ndfeb_n42|ndfeb_n50|ndfeb_n42sh|ndfeb_n42uh|ndfeb_n35eh|ferrite), "
+        f"magShape (v|vv|u|spoke), windingType (hairpin|rundraht), "
+        f"magnet (ndfeb_n35|ndfeb_n42|ndfeb_n50|ndfeb_n42sh|ndfeb_n42uh|ndfeb_n35eh|ferrite), "
         f"rotor_lam ({'steel_42crmo4' if float(target.get('rpm_burst') or 0) >= 16000 else 'steel_42crmo4|m270_35a|m400_50a'}), "
         f"stator_lam (m250_35a|m270_35a|m400_50a|m800_65a), cooling (water|oil).\n"
-        f"Physik-Hinweis: Bei hoher Saettigung helfen laengeres axialLen (bis 560 mm), "
-        f"kleineres slotWidthRatio (0.20..0.28), hoeheres p (5..6) und schmalere Magnete "
-        f"(magWidth 16..28 mm gegen Eisenverluste); bei >=16000 1/min muss statorID <= ~225 mm bleiben (SF>=1.5)."
+        f"Physik-Hinweis: Leichtbau-Optima (<100 kg, alle 9 Tore gruen) entstehen mit "
+        f"groesserem Luftspalt (airgap 1.5..2.8 mm gegen Ankerrueckwirkung/Saettigung!), "
+        f"Hohlwelle (shaftBoreD ~40..48 mm bei shaftD=60 mm), rundraht bei schmalen Nuten "
+        f"und Ferrit oder N35EH; bei >=16000 1/min muss statorID <= ~225 mm bleiben (SF>=1.5)."
     )
     body = json.dumps({
         "model": model,
@@ -537,10 +566,14 @@ def _heuristik_mutation(best: dict, n: int, rng: random.Random) -> list[dict]:
     bg = best.get("gates") or {}
     for _ in range(n):
         c = dict(bp)
+        if not bg.get("g_nut_passt", True):
+            c["windingType"] = "rundraht"
+            c["slotWidthRatio"] = min(0.50, float(c.get("slotWidthRatio", 0.30)) + rng.uniform(0.04, 0.10))
         if not bg.get("g_saettigung", True):
-            c["slotWidthRatio"] = max(0.20, float(c.get("slotWidthRatio", 0.35)) - rng.uniform(0.03, 0.08))
-            c["axialLen"] = min(560.0, float(c.get("axialLen", 260)) + rng.choice([30, 50, 80]))
-            c["p"] = max(4, min(6, int(c.get("p", 5)) + rng.choice([0, 1])))
+            c["airgap"] = min(3.0, float(c.get("airgap", 1.2)) + rng.uniform(0.3, 0.8))
+            c["slotWidthRatio"] = max(0.20, float(c.get("slotWidthRatio", 0.35)) - rng.uniform(0.03, 0.06))
+            c["axialLen"] = min(560.0, float(c.get("axialLen", 220)) + rng.choice([20, 40, 60]))
+            c["p"] = max(6, min(8, int(c.get("p", 6)) + rng.choice([0, 1])))
             c["slots"] = _snap_slots(6 * c["p"], c["p"])
             c["stator_lam"] = rng.choice(["m250_35a", "m270_35a"])
         if not bg.get("g_magnet_t", True):
@@ -581,12 +614,12 @@ def lauf_schleife(
     w_hash = _werkzeug_hash()
     rng = random.Random(42)
 
-    # Start-Seeds (breite Abdeckung: schlank & laenger gegen Saettigung, N42UH/EH + Ferrit + 42CrMo4)
+    # Start-Seeds (Leichtbau-Spektrum: Hohlwelle, variabler Luftspalt, rundraht-tauglich, Ferrit + N35EH/UH)
     seeds = [
-        {"magShape": "v", "p": 6, "slots": 36, "statorOD": 320, "statorID": 200, "axialLen": 460, "slotWidthRatio": 0.20, "slotDepth": 24, "magWidth": 20, "magThick": 3, "magnet": "ndfeb_n35eh", "rotor_lam": "steel_42crmo4", "stator_lam": "m270_35a", "cooling": "oil"},
-        {"magShape": "u", "p": 5, "slots": 30, "statorOD": 300, "statorID": 180, "axialLen": 360, "slotWidthRatio": 0.20, "slotDepth": 24, "magWidth": 22, "magThick": 3, "magnet": "ndfeb_n35eh", "rotor_lam": "steel_42crmo4", "stator_lam": "m270_35a", "cooling": "oil"},
-        {"magShape": "v", "p": 6, "slots": 36, "statorOD": 320, "statorID": 200, "axialLen": 320, "slotWidthRatio": 0.22, "slotDepth": 24, "magWidth": 22, "magThick": 4, "magnet": "ndfeb_n42uh", "rotor_lam": "steel_42crmo4", "stator_lam": "m250_35a", "cooling": "oil"},
-        {"magShape": "u", "p": 6, "slots": 36, "statorOD": 320, "statorID": 200, "axialLen": 280, "slotWidthRatio": 0.20, "slotDepth": 24, "magWidth": 34, "magThick": 4, "magnet": "ferrite",     "rotor_lam": "steel_42crmo4", "stator_lam": "m270_35a", "cooling": "oil"},
+        {"magShape": "vv",    "windingType": "rundraht", "p": 8, "slots": 48, "statorOD": 260, "statorID": 190, "airgap": 1.8, "shaftBoreD": 42, "axialLen": 220, "slotWidthRatio": 0.41, "slotDepth": 15.2, "magWidth": 32, "magThick": 3, "magnet": "ferrite",     "rotor_lam": "steel_42crmo4", "stator_lam": "m270_35a", "cooling": "oil"},
+        {"magShape": "spoke", "windingType": "rundraht", "p": 8, "slots": 54, "statorOD": 230, "statorID": 160, "airgap": 2.2, "shaftBoreD": 42, "axialLen": 320, "slotWidthRatio": 0.36, "slotDepth": 17.8, "magWidth": 26, "magThick": 5, "magnet": "ferrite",     "rotor_lam": "steel_42crmo4", "stator_lam": "m250_35a", "cooling": "oil"},
+        {"magShape": "v",     "windingType": "rundraht", "p": 7, "slots": 42, "statorOD": 260, "statorID": 190, "airgap": 2.0, "shaftBoreD": 42, "axialLen": 240, "slotWidthRatio": 0.34, "slotDepth": 17.0, "magWidth": 22, "magThick": 3, "magnet": "ndfeb_n35eh", "rotor_lam": "steel_42crmo4", "stator_lam": "m270_35a", "cooling": "oil"},
+        {"magShape": "u",     "windingType": "hairpin",  "p": 6, "slots": 36, "statorOD": 300, "statorID": 200, "airgap": 2.5, "shaftBoreD": 42, "axialLen": 240, "slotWidthRatio": 0.32, "slotDepth": 24.0, "magWidth": 24, "magThick": 4, "magnet": "ndfeb_n35eh", "rotor_lam": "steel_42crmo4", "stator_lam": "m250_35a", "cooling": "oil"},
     ]
 
     history: list[dict] = []
@@ -637,7 +670,8 @@ def lauf_schleife(
     best_params = best.get("params") or {}
     set_flags = " ".join(
         f"--set {k}={best_params[k]}"
-        for k in ("p", "slots", "magShape", "statorOD", "statorID", "axialLen",
+        for k in ("p", "slots", "magShape", "windingType", "statorOD", "statorID",
+                  "rotorOD", "shaftBoreD", "axialLen",
                   "slotDepth", "slotWidthRatio", "magWidth", "magThick", "magAngle",
                   "magnet", "rotor_lam", "stator_lam", "cooling",
                   "rpm_from", "rpm_to", "rpm_burst", "load_nm")
