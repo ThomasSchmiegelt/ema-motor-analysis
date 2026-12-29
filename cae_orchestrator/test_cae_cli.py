@@ -570,6 +570,50 @@ def test_skill_kennt_die_neuen_wege():
     print("✓ SKILL.md: Bericht, fluidx3d, Wellenparameter und die Tor-Wege stehen drin")
 
 
+def test_systempaket_verb_und_subprocess():
+    import argparse
+    import tempfile
+    from unittest.mock import patch, MagicMock
+    # Sicherstellen, dass subprocess im Modul importiert ist (Regression E-94)
+    assert hasattr(C, "subprocess"), "subprocess fehlt in cae_cli.py"
+    with tempfile.TemporaryDirectory() as tmp:
+        pid = "20261229_Test_Syspaket"
+        pdir = os.path.join(tmp, pid)
+        os.makedirs(pdir)
+        with open(os.path.join(pdir, "meta.json"), "w", encoding="utf-8") as f:
+            json.dump({"payload": {"load_nm": 350, "rpm_from": 5500, "rpm_to": 20000}}, f)
+        with open(os.path.join(pdir, "results.json"), "w", encoding="utf-8") as f:
+            json.dump({"summary": {"T_peak_max_Nm": 350.0, "max_safe_rpm": 20000}}, f)
+        calls = []
+
+        def fake_run(cmd, **kw):
+            calls.append(cmd)
+            m = MagicMock()
+            m.returncode = 0
+            m.stdout = f"OK {cmd[4]}"
+            m.stderr = ""
+            return m
+
+        args = argparse.Namespace(
+            projekt=pid, from_project=None, url="http://127.0.0.1:5000",
+            art="planeten", stufen=1, i=9.5, verzahnung="schraeg",
+            moment=None, drehzahl=None, anzahl=1, layout="rohr",
+            ohne_ablage=False, json=False,
+        )
+        alt_proj = C._projekt_pfad
+        C._projekt_pfad = lambda name: pdir if name == pid else None
+        try:
+            with patch.object(C.subprocess, "run", side_effect=fake_run):
+                rc = C.cmd_systempaket(args)
+        finally:
+            C._projekt_pfad = alt_proj
+        assert rc == 0, f"systempaket rc={rc}"
+        assert [c[4] for c in calls] == ["getriebe", "umrichter", "platine"], calls
+        rechn = os.path.join(pdir, "rechnungen")
+        assert os.path.isdir(rechn) and any("systempaket" in fn for fn in os.listdir(rechn))
+    print("✓ CLI: systempaket ruft getriebe, umrichter, platine sauber in Reihenfolge auf (E-94)")
+
+
 if __name__ == "__main__":
     test_placement()
     test_types_and_bounds()
@@ -592,4 +636,5 @@ if __name__ == "__main__":
     test_fehlendes_modul_ist_kein_geometriebefund()
     test_bericht_verb_ist_da()
     test_skill_kennt_die_neuen_wege()
+    test_systempaket_verb_und_subprocess()
     print("\nALLE CAE-CLI-TESTS BESTANDEN ✅")
