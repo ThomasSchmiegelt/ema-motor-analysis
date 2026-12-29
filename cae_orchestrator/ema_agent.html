@@ -215,7 +215,7 @@
     <div class="zeile">
       <div>
         <label for="f_projekt">Projekt</label>
-        <select id="f_projekt"></select>
+        <select id="f_projekt" onchange="projektHinweis()"></select>
       </div>
       <div>
         <label for="f_sitzung">Sitzung</label>
@@ -347,9 +347,16 @@
       und sagt dann, was und warum.
     </div>
 
-    <label for="f_prompt">Erster Auftrag (optional)</label>
+    <div style="display:flex;align-items:baseline;justify-content:space-between;gap:8px">
+      <label for="f_prompt">Erster Auftrag (optional)</label>
+      <button type="button" id="b_auftrag_holen" onclick="auftragUebernehmen()"
+              style="display:none;font-size:11.5px;padding:3px 9px;margin-top:10px">📋 Projektauftrag übernehmen</button>
+    </div>
     <textarea id="f_prompt" rows="3"
       placeholder="z. B.: Lege eine 80-kW-Maschine für ein Stadtfahrzeug aus. Fang mit dem Paarvergleich an."></textarea>
+    <div class="hint" id="f_prompt_hinweis" style="margin:5px 0 0;font-size:11.5px;color:var(--tx2)">
+      Ohne ersten Auftrag startet der Agent im Wartemodus und ruft Ollama erst nach deiner ersten Nachricht im Chat auf.
+    </div>
 
     <div class="fuss">
       <button class="haupt" id="b_start" onclick="starten()">▶ Starten</button>
@@ -419,6 +426,33 @@
 // ema_studio.html einbindet. Hier bleibt, was diese Seite AUSSEHEN laesst:
 // die Startmaske, zwei Spalten, die Arbeitsleiste, der Ziehgriff.
 let PROJEKTPFLICHT = false, N_KACHELN = 0;
+let PROJEKTE_LISTE = [];
+
+function projektAuftrag(pid){
+  const p = PROJEKTE_LISTE.find(x => x.id === pid);
+  return (p && p.auftrag) ? p.auftrag : '';
+}
+function projektHinweis(){
+  const pid = ($('f_projekt') || {}).value || '';
+  const auf = projektAuftrag(pid);
+  const btn = $('b_auftrag_holen');
+  if(btn) btn.style.display = auf ? '' : 'none';
+  const hin = $('f_prompt_hinweis');
+  if(hin){
+    hin.textContent = auf
+      ? 'Projektbeschreibung vorhanden („' + auf.slice(0, 120) + (auf.length > 120 ? '…' : '') +
+        '“). Übernimm sie oben per Klick oder gib deinen Startauftrag ein — sonst startet der Agent im Wartemodus und lädt Ollama erst bei der ersten Chat-Nachricht.'
+      : 'Ohne ersten Auftrag startet der Agent im Wartemodus und ruft Ollama erst nach deiner ersten Nachricht im Chat auf.';
+  }
+}
+function auftragUebernehmen(){
+  const pid = ($('f_projekt') || {}).value || '';
+  const auf = projektAuftrag(pid);
+  if(!auf) return;
+  $('f_prompt').value = 'Bearbeite den Projektauftrag: ' + auf +
+    '\nFang nach Regelwerk mit cae_cli.py aufgabe an und frag nach offenen Punkten.';
+  $('f_prompt').focus();
+}
 
 // ── Startmaske füllen ────────────────────────────────────────────
 async function auswahlLaden(){
@@ -427,10 +461,11 @@ async function auswahlLaden(){
     kopfBeschriften(d);
     modellFuellen(d);
     denkenFuellen(d);
+    PROJEKTE_LISTE = d.projekte || [];
     const p = $('f_projekt');
     p.innerHTML = (PROJEKTPFLICHT ? '<option value="">— Projekt wählen —</option>'
                                   : '<option value="">— kein Projekt binden —</option>') +
-      (d.projekte||[]).map(x => `<option value="${esc(x.id)}">${esc(x.id)}${x.gerechnet?' · gerechnet':' · offen'}</option>`).join('');
+      PROJEKTE_LISTE.map(x => `<option value="${esc(x.id)}">${esc(x.id)}${x.gerechnet?' · gerechnet':' · offen'}</option>`).join('');
     const s = $('f_sitzung');
     s.innerHTML = '<option value="">neue Sitzung</option>' +
       (d.sitzungen||[]).map(x => `<option value="${esc(x.id)}">${esc(x.stand)} · ${esc(x.titel||x.id.slice(0,8))}</option>`).join('');
@@ -446,6 +481,7 @@ async function auswahlLaden(){
       const v = $('f_vorgabe');
       if(v) v.style.display = '';
     }
+    projektHinweis();
     if(!d.programm) fehler(LABEL + ' ist nicht installiert oder nicht auffindbar.');
   }catch(e){ fehler('Auswahl nicht ladbar: ' + e.message); }
 }
@@ -754,6 +790,25 @@ async function starten(){
     projektKnopfStand(a.projekt || '');
     T0 = Date.now()/1000; ZUG0 = ZUG_LETZT = 0; uhrTick();
     LAEUFT = true; lauschen();
+    if(!koerper.prompt){
+      const b = links('hinweis',
+        '💬 ' + LABEL + ' ist bereit (' + (a.modell || koerper.modell) +
+        '). Ollama lädt das Modell erst beim ersten Auftrag — gib unten deine Aufgabe ein (Enter).');
+      const auf = projektAuftrag(koerper.projekt);
+      if(auf){
+        const kn = document.createElement('button');
+        kn.type = 'button';
+        kn.textContent = '▶ Projektauftrag jetzt senden';
+        kn.style.cssText = 'display:block;margin-top:7px;font-size:12px;padding:4px 10px';
+        kn.onclick = () => {
+          kn.disabled = true;
+          frageSenden('Bearbeite den Projektauftrag: ' + auf +
+            '\nFang nach Regelwerk mit cae_cli.py aufgabe an und frag nach offenen Punkten.');
+        };
+        b.appendChild(kn);
+      }
+      if($('eingabe')) $('eingabe').focus();
+    }
   }catch(e){ fehler(e.message); $('b_start').disabled = false; }
 }
 

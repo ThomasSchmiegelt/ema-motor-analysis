@@ -278,7 +278,7 @@ pruefe("switchTab('agent')" in _ema and "id=\"tbtn-agent\"" in _ema,
        "die Reiterleiste hat einen Knopf 🤖 PI")
 pruefe("switchTab('agenth')" in _ema and "id=\"tbtn-agenth\"" in _ema,
        "und daneben einen zweiten Knopf 🪽 Hermes")
-pruefe("'compare','agent','agenth','studio']" in _ema.replace(" ", "")
+pruefe("'agent','agenth','studio']" in _ema.replace(" ", "")
        and "agent:'panel-agent'" in _ema
        and "agenth:'panel-agent-hermes'" in _ema
        and "studio:'panel-agent-studio'" in _ema,
@@ -825,6 +825,50 @@ try:
         print("  (~/.hermes/config.yaml fehlt — Heim-Tests uebersprungen)")
 finally:
     A.PROJEKTE = _alt_proj
+
+print("\n11. PI-Modellfehler (Ollama/API) werden sichtbar gemeldet, nicht verschluckt")
+_pf = _frischer_lauf()
+_pf.beschaeftigt = True
+_pf._verarbeiten({"type": "turn_start"})
+_pf._verarbeiten({"type": "message_end", "message": {
+    "role": "assistant", "stopReason": "error",
+    "errorMessage": "404: model 'muse-glimmer-1.5:ctx100k' not found"}})
+# Zweites Fehler-Ereignis im selben Zug darf nicht doppelt erscheinen:
+_pf._verarbeiten({"type": "message_update", "assistantMessageEvent": {
+    "type": "error", "errorMessage": "doppelt"}})
+_pf._verarbeiten({"type": "agent_settled"})
+_pf_fehler = [e for e in _ereignisse(_pf) if e["art"] == "fehler"]
+pruefe(len(_pf_fehler) == 1 and "404" in _pf_fehler[0]["text"],
+       f"message_end mit stopReason=error erzeugt genau EIN Fehler-Ereignis ({_pf_fehler})")
+pruefe(not _pf.beschaeftigt, "nach agent_settled ist die Eingabe wieder frei")
+
+# Naechster Zug setzt die Fehler-Sperre zurueck:
+_pf._verarbeiten({"type": "turn_start"})
+_pf._verarbeiten({"type": "message_update", "assistantMessageEvent": {
+    "type": "error", "errorMessage": "500 Ollama OOM"}})
+_pf._verarbeiten({"type": "auto_retry_start", "attempt": 2, "errorMessage": "timeout"})
+pruefe(len([e for e in _ereignisse(_pf) if e["art"] == "fehler"]) == 2,
+       "neuer Zug meldet wieder einen neuen Modellfehler")
+pruefe(any(e["art"] == "hinweis" and "timeout" in e["text"] for e in _ereignisse(_pf)),
+       "auto_retry_start erscheint als Hinweis statt still zu haengen")
+
+# projekte() liefert den Auftrag aus project.json mit (fuer 1-Klick-Start):
+with tempfile.TemporaryDirectory() as _tmp:
+    _alt = A.PROJEKTE
+    A.PROJEKTE = _tmp
+    try:
+        _pd = os.path.join(_tmp, "20261229_091157_Demo")
+        os.makedirs(_pd)
+        with open(os.path.join(_pd, "project.json"), "w", encoding="utf-8") as _f:
+            json.dump({"label": "Traktionsmotor 155kW", "notes": "Kleiner Transporter",
+                       "tags": ["800V", "keine seltenen Erden"]}, _f)
+        _pl = A.projekte(5)
+        pruefe(len(_pl) == 1 and "Traktionsmotor 155kW" in _pl[0]["auftrag"]
+               and "Kleiner Transporter" in _pl[0]["auftrag"]
+               and "800V" in _pl[0]["auftrag"],
+               f"projekte() liefert Auftrag aus project.json ({_pl})")
+    finally:
+        A.PROJEKTE = _alt
 
 
 print("\n" + "=" * 60)

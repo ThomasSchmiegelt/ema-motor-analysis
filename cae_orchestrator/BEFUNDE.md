@@ -6985,3 +6985,24 @@ turnsPerSlot/Skew/Rotorblech geaendert.
 **Fundstelle:** `ema_pipeline.py` (Leistungszile im Analyse-Ausbau),
 eingespielt gegen `ema_analysis.power_envelope` / `umrichter`-Referenz
 (`ema_analysis.py` ~Z1850-1900, "auf EINE Windung je Nut bezogen").
+
+## 20261229 — safety_factor_fem=null trotz gerechneter Struktur-FEM (Detail)
+
+**Beobachtet:** `run analyse --guete detail` (Projekt
+20261229_091157_Traktionsmotor_mit_155KW, Lauf 20261229_105705_847):
+`results.structural_fem` mit `solver_status=OK`, `solver_verwendet=CalculiX`
+(Ersatz fuer `freecad`, `fehlgrund_freecad=zeitueberschreitung`),
+`max_von_mises_MPa=27.38` @ 5500 1/min, `structural_basis=fem`,
+`structural_ok=true` — aber `summary.safety_factor_fem=null` und
+`summary.max_safe_rpm_fem=null`. `sicherheit` meldet deshalb
+"KEINE Struktur-FEM gerechnet" (Basis fem, sf nicht numerisch), obwohl
+die FEM vorliegt. Separate `struktur --solver ccx --rpm 5500` liefert
+SF_p99=13.89 (Polsektor, 3013 Knoten).
+
+**Wo gemessen:** `results.json` des Detail-Laufs, `summary` vs.
+`structural_fem`; `ema_pipeline.py` ~5736 (`"safety_factor_fem":
+fem_r.get("safety_factor")` — das Ersatz-FEM-Resultat traegt kein
+`safety_factor`-Feld, nur Spannungen).
+
+**Fundstelle:** `ema_pipeline.py` (Summary-Aufbau aus `fem_r`),
+`ema_sicherheit.py` (Festigkeit nur aus `summary.safety_factor_fem`).

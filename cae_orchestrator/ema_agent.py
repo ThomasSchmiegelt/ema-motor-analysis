@@ -651,6 +651,7 @@ class Kopf:
         self._offen: list = []            # vom Deckel zurueckgehaltene Bilder
         self.hinweise: list = []          # Zwischenrufe, die auf ihren Zug warten
         self.fehler = ""
+        self._fehler_zug = False          # Fehler je Zug nur einmal melden
         self._nr = 0                      # fortlaufend, UNABHAENGIG vom Ring
         self.ordner = ""                  # steht mit dem Start fest
         self._ordner_fuer = None          # fuer welches Projekt er gilt
@@ -1668,6 +1669,32 @@ class PiKopf(Kopf):
             self._sende("text", text=ev.get("delta", ""))
         elif evt == "toolcall_start":
             self._sende("werkzeug_start", name=ev.get("toolName", ""))
+        elif evt == "error":
+            # Modell-/Anbieterfehler waehrend des Streams (z. B. Ollama 404/500/OOM).
+            # Vorher ignoriert: der Zug endete still mit 'bereit' ohne jede Meldung.
+            msg = ev.get("error") or ev.get("errorMessage") or ev.get("reason") or "Modellantwort fehlgeschlagen"
+            if isinstance(msg, dict):
+                msg = msg.get("errorMessage") or msg.get("message") or json.dumps(msg, ensure_ascii=False)
+            if not getattr(self, "_fehler_zug", False):
+                self._fehler_zug = True
+                self._sende("fehler", text=str(msg)[:500])
+        elif typ == "message_end":
+            msg = d.get("message") or {}
+            if msg.get("role") == "assistant" and (
+                    msg.get("stopReason") == "error" or msg.get("errorMessage")):
+                if not getattr(self, "_fehler_zug", False):
+                    self._fehler_zug = True
+                    text = msg.get("errorMessage") or "Modellantwort mit Fehler abgebrochen"
+                    self._sende("fehler", text=str(text)[:500])
+        elif typ == "extension_error":
+            msg = d.get("error") or d.get("message") or "PI-Erweiterungsfehler"
+            self._sende("fehler", text=str(msg)[:500])
+        elif typ == "auto_retry_start":
+            err = str(d.get("errorMessage") or d.get("error") or "").strip()
+            versuch = d.get("attempt") or ""
+            self._sende("hinweis",
+                        text=(f"Neuer Versuch {versuch} nach Modellfehler: {err}"
+                              if err else f"Neuer Versuch {versuch} nach Modellfehler")[:400])
         elif typ == "tool_execution_start":
             args = d.get("args") or {}
             self._sende("werkzeug", name=d.get("toolName", ""),
@@ -1685,10 +1712,12 @@ class PiKopf(Kopf):
             self._bilder_melden()
             self._rechnungen_melden()
         elif typ == "turn_start":
+            self._fehler_zug = False
             self._sende("zug_start")
         elif typ == "agent_settled":
             # DAS ist das Zugende -- nicht turn_end, nicht agent_end.
             self.beschaeftigt = False
+            self._fehler_zug = False
             self._bilder_melden(alle=True)      # Zugende: nichts zurueckhalten
             self._rechnungen_melden()
             self._sende("bereit")
@@ -2538,9 +2567,28 @@ def projekte(n: int = 12) -> list:
         return []
     for pid in namen:
         p = os.path.join(PROJEKTE, pid)
+        auftrag = ""
+        try:
+            with open(os.path.join(p, "project.json"), encoding="utf-8") as f:
+                pj = json.load(f) or {}
+            label = str(pj.get("label") or "").strip()
+            brief = str(((pj.get("design") or {}).get("brief")
+                         or pj.get("notes") or "")).strip()
+            tags = [str(t).strip() for t in (pj.get("tags") or []) if str(t).strip()]
+            teile = []
+            if label:
+                teile.append(label)
+            if brief and brief != label:
+                teile.append(brief)
+            if tags:
+                teile.append("Randbedingungen: " + ", ".join(tags))
+            auftrag = " — ".join(teile)
+        except (OSError, ValueError):
+            pass
         aus.append({"id": pid,
                     "gerechnet": os.path.isfile(os.path.join(p, "results.json")),
-                    "zeit": os.path.getmtime(p)})
+                    "zeit": os.path.getmtime(p),
+                    "auftrag": auftrag})
     return aus
 
 

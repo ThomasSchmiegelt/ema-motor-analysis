@@ -92,7 +92,13 @@ function verarbeiten(e){
   if(e.i) LETZT = e.i;
   switch(e.art){
     case 'start':   T0 = e.t || T0; uhrTick(); if(e.ordner) ordnerZeigen(e.ordner);
-                    links('sys', '▶ ' + e.befehl); break;
+                    {
+                      const raw = String(e.befehl || '');
+                      const idx = raw.indexOf(' --append-system-prompt ');
+                      const kurz = idx > 0 ? raw.slice(0, idx) + ' --append-system-prompt (Projektrahmen mitgegeben)' : raw;
+                      links('sys', '▶ ' + kurz);
+                    }
+                    break;
     case 'sitzung': links('sys', 'Sitzung ' + (e.id||'').slice(0,8) + ' · ' + (e.cwd||'')); break;
     case 'frage':   blaseDenken = blaseText = null; ZUG0 = e.t || Date.now()/1000;
                     rekTaetig('auftrag', e.text);
