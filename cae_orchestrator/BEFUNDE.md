@@ -7006,3 +7006,22 @@ fem_r.get("safety_factor")` — das Ersatz-FEM-Resultat traegt kein
 
 **Fundstelle:** `ema_pipeline.py` (Summary-Aufbau aus `fem_r`),
 `ema_sicherheit.py` (Festigkeit nur aus `summary.safety_factor_fem`).
+
+## 20261229 — zielwert --frei airgaP bricht mit KeyError: 'geom'
+
+**Beobachtet:** `cae_cli.py zielwert … --frei airgap` (auch innerhalb
+groesserer Frei-Parameter-Mengen) bricht sofort ab, bevor die Suche laeuft:
+`KeyError: 'geom'`. Alle anderen bekannten Frei-Parameter einzeln
+durchgetestet (axial, p, slotDepth, slotWidthRatio, shaftD, shaftBore,
+magAngle, magAsym, magDepthRel, magDist, magGap, magThick, magWidth) —
+keiner davon loest den Fehler aus; nur `airgap`. Umgehung: `airgap` nicht
+frei geben (per `--set airgap=…` fixieren).
+
+**Wo gemessen:** Projekt 20261229_Bench3_C_qwen38_200kW_350Nm, CLI-Aufruf
+mit `--ohne-ablage`, 29.12.2026; Abpruefung je Parameter einzeln
+(`--frei <ein einziger Parameter>`).
+
+**Fundstelle:** `ema_optimize.py` Zeile 753:
+`cur = base_axial if spc.get("special") == "axial" else base_geom.get(spc["geom"])`
+— das FREE_PARAMS-Spec-Eintrag fuer `airgap` traeger weder `special == "axial"`
+noch einen `geom`-Schluessel, waehrend die uebrigen Eintraege beides haben.

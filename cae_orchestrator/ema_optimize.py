@@ -750,7 +750,13 @@ def optimize(spec, progress_cb=None):
     base_params = {}
     for f in free:
         spc = FREE_PARAMS[f["param"]]
-        cur = base_axial if spc.get("special") == "axial" else base_geom.get(spc["geom"])
+        if spc.get("special") == "axial":
+            cur = base_axial
+        elif spc.get("special") == "airgap":
+            sid, rod = base_geom.get("statorID"), base_geom.get("rotorOD")
+            cur = (float(sid) - float(rod)) / 2.0 if (sid is not None and rod is not None) else None
+        else:
+            cur = base_geom.get(spc["geom"])
         if cur is not None:
             base_params[f["param"]] = spc["type"](cur)
     seeds = [_clamp(base_params)] + [_clamp(_random_params(free)) for _ in range(k - 1)]
