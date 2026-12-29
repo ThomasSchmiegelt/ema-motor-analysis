@@ -48,7 +48,7 @@ DEFAULT_MODEL = os.environ.get("CAE_LLM_MODEL", "muse-glimmer-1.5:ctx100k")
 SEARCH_BOUNDS = {
     "statorOD": (180.0, 480.0, float),
     "statorID": (120.0, 340.0, float),
-    "airgap": (0.6, 3.0, float),
+    "airgap": (0.6, 2.0, float),
     "axialLen": (60.0, 560.0, float),
     "slotDepth": (12.0, 50.0, float),
     "slotWidthRatio": (0.20, 0.65, float),
@@ -140,7 +140,7 @@ def _apply_cand(base_payload: dict, cand: dict, target: dict) -> dict:
     od = float(g.get("statorOD") or 300.0)
     sid = float(g.get("statorID") or 190.0)
     sid = max(100.0, min(sid, od - 40.0))
-    gap = _clamp(cand.get("airgap", 0.7), 0.6, 3.0, float)
+    gap = _clamp(cand.get("airgap", 0.7), 0.6, 2.0, float)
     g["statorOD"] = round(od, 2)
     g["statorID"] = round(sid, 2)
     g["rotorOD"] = round(sid - 2.0 * gap, 2)
@@ -521,7 +521,7 @@ def _ollama_vorschlaege(
         + "\n".join(f"  - {_kurz_zeile(r)}" for r in recent) + "\n\n"
         f"Schlage genau {n} VERSCHIEDENE, GEZIELTE neue Kandidaten als JSON-Array vor "
         f"(NUR das JSON-Array, kein Text davor/danach!). Erlaubte Keys:\n"
-        f"statorOD (180..480), statorID (120..340), airgap (0.6..3.0), axialLen (60..560), "
+        f"statorOD (180..480), statorID (120..340), airgap (0.6..2.0), axialLen (60..560), "
         f"slotDepth (12..50), slotWidthRatio (0.20..0.65), shaftBoreD (0..180, Hohlwelle spart Gewicht!), "
         f"magWidth (16..60), magThick (3..14), magAngle (90..150), "
         f"p (2..10), slots (12,18,24,30,36,42,48,54,60,72), "
@@ -530,7 +530,7 @@ def _ollama_vorschlaege(
         f"rotor_lam ({'steel_42crmo4' if float(target.get('rpm_burst') or 0) >= 16000 else 'steel_42crmo4|m270_35a|m400_50a'}), "
         f"stator_lam (m250_35a|m270_35a|m400_50a|m800_65a), cooling (water|oil).\n"
         f"Physik-Hinweis: Leichtbau-Optima (<100 kg, alle 9 Tore gruen) entstehen mit "
-        f"groesserem Luftspalt (airgap 1.5..2.8 mm gegen Ankerrueckwirkung/Saettigung!), "
+        f"groesserem Luftspalt (airgap 1.2..2.0 mm gegen Ankerrueckwirkung/Saettigung!), "
         f"Hohlwelle (shaftBoreD ~40..48 mm bei shaftD=60 mm), rundraht bei schmalen Nuten "
         f"und Ferrit oder N35EH; bei >=16000 1/min muss statorID <= ~225 mm bleiben (SF>=1.5)."
     )
@@ -570,7 +570,7 @@ def _heuristik_mutation(best: dict, n: int, rng: random.Random) -> list[dict]:
             c["windingType"] = "rundraht"
             c["slotWidthRatio"] = min(0.50, float(c.get("slotWidthRatio", 0.30)) + rng.uniform(0.04, 0.10))
         if not bg.get("g_saettigung", True):
-            c["airgap"] = min(3.0, float(c.get("airgap", 1.2)) + rng.uniform(0.3, 0.8))
+            c["airgap"] = min(2.0, float(c.get("airgap", 1.2)) + rng.uniform(0.2, 0.5))
             c["slotWidthRatio"] = max(0.20, float(c.get("slotWidthRatio", 0.35)) - rng.uniform(0.03, 0.06))
             c["axialLen"] = min(560.0, float(c.get("axialLen", 220)) + rng.choice([20, 40, 60]))
             c["p"] = max(6, min(8, int(c.get("p", 6)) + rng.choice([0, 1])))
@@ -617,9 +617,9 @@ def lauf_schleife(
     # Start-Seeds (Leichtbau-Spektrum: Hohlwelle, variabler Luftspalt, rundraht-tauglich, Ferrit + N35EH/UH)
     seeds = [
         {"magShape": "vv",    "windingType": "rundraht", "p": 8, "slots": 48, "statorOD": 260, "statorID": 190, "airgap": 1.8, "shaftBoreD": 42, "axialLen": 220, "slotWidthRatio": 0.41, "slotDepth": 15.2, "magWidth": 32, "magThick": 3, "magnet": "ferrite",     "rotor_lam": "steel_42crmo4", "stator_lam": "m270_35a", "cooling": "oil"},
-        {"magShape": "spoke", "windingType": "rundraht", "p": 8, "slots": 54, "statorOD": 230, "statorID": 160, "airgap": 2.2, "shaftBoreD": 42, "axialLen": 320, "slotWidthRatio": 0.36, "slotDepth": 17.8, "magWidth": 26, "magThick": 5, "magnet": "ferrite",     "rotor_lam": "steel_42crmo4", "stator_lam": "m250_35a", "cooling": "oil"},
+        {"magShape": "spoke", "windingType": "rundraht", "p": 8, "slots": 54, "statorOD": 230, "statorID": 160, "airgap": 2.0, "shaftBoreD": 42, "axialLen": 320, "slotWidthRatio": 0.36, "slotDepth": 17.8, "magWidth": 26, "magThick": 5, "magnet": "ferrite",     "rotor_lam": "steel_42crmo4", "stator_lam": "m250_35a", "cooling": "oil"},
         {"magShape": "v",     "windingType": "rundraht", "p": 7, "slots": 42, "statorOD": 260, "statorID": 190, "airgap": 2.0, "shaftBoreD": 42, "axialLen": 240, "slotWidthRatio": 0.34, "slotDepth": 17.0, "magWidth": 22, "magThick": 3, "magnet": "ndfeb_n35eh", "rotor_lam": "steel_42crmo4", "stator_lam": "m270_35a", "cooling": "oil"},
-        {"magShape": "u",     "windingType": "hairpin",  "p": 6, "slots": 36, "statorOD": 300, "statorID": 200, "airgap": 2.5, "shaftBoreD": 42, "axialLen": 240, "slotWidthRatio": 0.32, "slotDepth": 24.0, "magWidth": 24, "magThick": 4, "magnet": "ndfeb_n35eh", "rotor_lam": "steel_42crmo4", "stator_lam": "m250_35a", "cooling": "oil"},
+        {"magShape": "u",     "windingType": "hairpin",  "p": 6, "slots": 36, "statorOD": 300, "statorID": 200, "airgap": 2.0, "shaftBoreD": 42, "axialLen": 240, "slotWidthRatio": 0.32, "slotDepth": 24.0, "magWidth": 24, "magThick": 4, "magnet": "ndfeb_n35eh", "rotor_lam": "steel_42crmo4", "stator_lam": "m250_35a", "cooling": "oil"},
     ]
 
     history: list[dict] = []
