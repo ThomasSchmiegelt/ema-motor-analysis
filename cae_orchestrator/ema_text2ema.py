@@ -84,7 +84,7 @@ SCHEMA = {
     "rotorOD":    {"kind": "num", "lo": 40,  "hi": 498, "def": 188.6, "geom": True, "desc": "Rotor-Außendurchmesser [mm] (< statorID, Luftspalt ~0.7 mm)"},
     "shaftD":     {"kind": "num", "lo": 15,  "hi": 300, "def": 60, "geom": True,  "desc": "Wellendurchmesser [mm]"},
     "shaftBoreD": {"kind": "num", "lo": 0,   "hi": 250, "def": 0, "geom": True,   "desc": "Hohlwellen-Bohrung [mm] (0 = Vollwelle)"},
-    "axialLen":   {"kind": "num", "lo": 30,  "hi": 300, "def": 80,  "desc": "Blechpaketlänge [mm]"},
+    "axialLen":   {"kind": "num", "lo": 30,  "hi": 560, "def": 80,  "desc": "Blechpaketlänge [mm]"},
     "slots":      {"kind": "num", "lo": 6,   "hi": 96,  "def": 54, "geom": True,  "desc": "Statornutzahl (Vielfaches von 3, typ. 6·p)", "int": True},
     "slotDepth":  {"kind": "num", "lo": 8,   "hi": 60,  "def": 25, "geom": True,  "desc": "Nuttiefe [mm]"},
     "p":          {"kind": "num", "lo": 1,   "hi": 12,  "def": 3, "geom": True,   "desc": "Polpaarzahl", "int": True},

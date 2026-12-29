@@ -48,7 +48,7 @@ DEFAULT_MODEL = os.environ.get("CAE_LLM_MODEL", "muse-glimmer-1.5:ctx100k")
 SEARCH_BOUNDS = {
     "statorOD": (180.0, 480.0, float),
     "statorID": (120.0, 340.0, float),
-    "axialLen": (60.0, 300.0, float),
+    "axialLen": (60.0, 560.0, float),
     "slotDepth": (12.0, 50.0, float),
     "slotWidthRatio": (0.20, 0.65, float),
     "magWidth": (16.0, 60.0, float),
@@ -61,7 +61,7 @@ SEARCH_ENUMS = {
     "magShape": ["v", "vv", "u", "spoke"],
     "magnet": ["ndfeb_n35", "ndfeb_n42", "ndfeb_n50", "ndfeb_n42sh", "ndfeb_n42uh", "ndfeb_n35eh", "ferrite"],
     "rotor_lam": ["steel_42crmo4", "m270_35a", "m400_50a"],
-    "stator_lam": ["m270_35a", "m400_50a", "m800_65a"],
+    "stator_lam": ["m250_35a", "m270_35a", "m400_50a", "m800_65a"],
     "cooling": ["water", "oil"],
 }
 # Nuten, die sinnvoll mit Polpaarzahlen harmonieren.
@@ -125,6 +125,10 @@ def _apply_cand(base_payload: dict, cand: dict, target: dict) -> dict:
                 g[k] = v
             else:
                 p[k] = v
+
+    # Bei hoher Berstdrehzahl bleibt der Rotorwerkstoff automatisch hochfest
+    if float(target.get("rpm_burst") or 0.0) >= 16000.0:
+        p["rotor_lam"] = "steel_42crmo4"
 
     # Geometrische Konsistenz sicherstellen (Luftspalt 0.7 mm, Nut passt in Joch)
     od = float(g.get("statorOD") or 300.0)
@@ -491,11 +495,15 @@ def _ollama_vorschlaege(
         + "\n".join(f"  - {_kurz_zeile(r)}" for r in recent) + "\n\n"
         f"Schlage genau {n} VERSCHIEDENE, GEZIELTE neue Kandidaten als JSON-Array vor "
         f"(NUR das JSON-Array, kein Text davor/danach!). Erlaubte Keys:\n"
-        f"statorOD (180..480), statorID (120..340), axialLen (60..300), slotDepth (12..50), "
+        f"statorOD (180..480), statorID (120..340), axialLen (60..560), slotDepth (12..50), "
         f"slotWidthRatio (0.20..0.65), magWidth (16..60), magThick (3..14), magAngle (90..150), "
         f"p (2..10), slots (12,18,24,30,36,42,48,54,60,72), "
         f"magShape (v|vv|u|spoke), magnet (ndfeb_n35|ndfeb_n42|ndfeb_n50|ndfeb_n42sh|ndfeb_n42uh|ndfeb_n35eh|ferrite), "
-        f"rotor_lam (steel_42crmo4|m270_35a|m400_50a), stator_lam (m270_35a|m400_50a|m800_65a), cooling (water|oil)."
+        f"rotor_lam ({'steel_42crmo4' if float(target.get('rpm_burst') or 0) >= 16000 else 'steel_42crmo4|m270_35a|m400_50a'}), "
+        f"stator_lam (m250_35a|m270_35a|m400_50a|m800_65a), cooling (water|oil).\n"
+        f"Physik-Hinweis: Bei hoher Saettigung helfen laengeres axialLen (bis 560 mm), "
+        f"kleineres slotWidthRatio (0.20..0.28), hoeheres p (5..6) und schmalere Magnete "
+        f"(magWidth 16..28 mm gegen Eisenverluste); bei >=16000 1/min muss statorID <= ~225 mm bleiben (SF>=1.5)."
     )
     body = json.dumps({
         "model": model,
@@ -530,23 +538,27 @@ def _heuristik_mutation(best: dict, n: int, rng: random.Random) -> list[dict]:
     for _ in range(n):
         c = dict(bp)
         if not bg.get("g_saettigung", True):
-            c["slotWidthRatio"] = max(0.20, float(c.get("slotWidthRatio", 0.45)) - rng.uniform(0.04, 0.12))
-            c["statorOD"] = min(480.0, float(c.get("statorOD", 300)) + rng.choice([0, 20, 40]))
-            c["stator_lam"] = rng.choice(["m270_35a", "m400_50a"])
+            c["slotWidthRatio"] = max(0.20, float(c.get("slotWidthRatio", 0.35)) - rng.uniform(0.03, 0.08))
+            c["axialLen"] = min(560.0, float(c.get("axialLen", 260)) + rng.choice([30, 50, 80]))
+            c["p"] = max(4, min(6, int(c.get("p", 5)) + rng.choice([0, 1])))
+            c["slots"] = _snap_slots(6 * c["p"], c["p"])
+            c["stator_lam"] = rng.choice(["m250_35a", "m270_35a"])
         if not bg.get("g_magnet_t", True):
             c["magnet"] = rng.choice(["ndfeb_n42uh", "ndfeb_n35eh", "ndfeb_n42sh"])
+            c["magWidth"] = max(16.0, float(c.get("magWidth", 24)) - rng.choice([0, 2, 4]))
             c["cooling"] = "oil"
         if not bg.get("g_steg", True) or not bg.get("g_berst", True) or not bg.get("g_festigkeit", True):
             c["rotor_lam"] = "steel_42crmo4"
-            c["magThick"] = max(3.0, float(c.get("magThick", 6.0)) - rng.uniform(0.5, 1.5))
+            c["magThick"] = max(3.0, float(c.get("magThick", 5.0)) - rng.uniform(0.5, 1.5))
             c["statorID"] = max(120.0, float(c.get("statorID", 190)) - rng.choice([0, 10, 20]))
         if not bg.get("g_ziel_p", True) or not bg.get("g_ziel_t", True):
-            c["axialLen"] = min(300.0, float(c.get("axialLen", 120)) + rng.choice([15, 30, 45]))
-            c["magWidth"] = min(60.0, float(c.get("magWidth", 30)) + rng.choice([3, 6]))
-        # Kleine zufaellige Variation gegen Plateaus
-        c["slotDepth"] = float(c.get("slotDepth", 25)) + rng.choice([-4, 0, 4])
-        c["p"] = int(c.get("p", 4)) + rng.choice([-1, 0, 1])
-        c["p"] = max(2, min(8, c["p"]))
+            c["axialLen"] = min(560.0, float(c.get("axialLen", 240)) + rng.choice([25, 45, 70]))
+            c["magWidth"] = min(60.0, float(c.get("magWidth", 24)) + rng.choice([2, 5]))
+        # Kleine zufaellige Variation gegen Plateaus (und leicht kompakter bei bereits gruenen Toren)
+        if all(bg.values()):
+            c["axialLen"] = max(200.0, float(c.get("axialLen", 400)) - rng.choice([15, 30, 45]))
+        c["slotDepth"] = float(c.get("slotDepth", 24)) + rng.choice([-3, 0, 3])
+        c["p"] = max(3, min(8, int(c.get("p", 5)) + rng.choice([-1, 0, 1])))
         c["slots"] = _snap_slots(int(c.get("slots", 36)) + rng.choice([-6, 0, 6]), c["p"])
         out.append(c)
     return out
@@ -569,12 +581,12 @@ def lauf_schleife(
     w_hash = _werkzeug_hash()
     rng = random.Random(42)
 
-    # Start-Seeds (breite Abdeckung: N42SH/UH/EH + Ferrit + 42CrMo4)
+    # Start-Seeds (breite Abdeckung: schlank & laenger gegen Saettigung, N42UH/EH + Ferrit + 42CrMo4)
     seeds = [
-        {"magShape": "v", "p": 4, "slots": 48, "statorOD": 320, "statorID": 190, "axialLen": 140, "slotWidthRatio": 0.35, "slotDepth": 26, "magWidth": 32, "magThick": 6, "magnet": "ndfeb_n42uh", "rotor_lam": "steel_42crmo4", "stator_lam": "m270_35a", "cooling": "oil"},
-        {"magShape": "v", "p": 4, "slots": 36, "statorOD": 340, "statorID": 200, "axialLen": 160, "slotWidthRatio": 0.30, "slotDepth": 28, "magWidth": 36, "magThick": 6, "magnet": "ndfeb_n35eh", "rotor_lam": "steel_42crmo4", "stator_lam": "m270_35a", "cooling": "oil"},
-        {"magShape": "v", "p": 4, "slots": 54, "statorOD": 360, "statorID": 200, "axialLen": 140, "slotWidthRatio": 0.25, "slotDepth": 28, "magWidth": 34, "magThick": 5, "magnet": "ndfeb_n42sh", "rotor_lam": "steel_42crmo4", "stator_lam": "m400_50a", "cooling": "oil"},
-        {"magShape": "v", "p": 4, "slots": 36, "statorOD": 360, "statorID": 210, "axialLen": 180, "slotWidthRatio": 0.25, "slotDepth": 25, "magWidth": 38, "magThick": 7, "magnet": "ferrite",     "rotor_lam": "steel_42crmo4", "stator_lam": "m400_50a", "cooling": "oil"},
+        {"magShape": "v", "p": 6, "slots": 36, "statorOD": 320, "statorID": 200, "axialLen": 460, "slotWidthRatio": 0.20, "slotDepth": 24, "magWidth": 20, "magThick": 3, "magnet": "ndfeb_n35eh", "rotor_lam": "steel_42crmo4", "stator_lam": "m270_35a", "cooling": "oil"},
+        {"magShape": "u", "p": 5, "slots": 30, "statorOD": 300, "statorID": 180, "axialLen": 360, "slotWidthRatio": 0.20, "slotDepth": 24, "magWidth": 22, "magThick": 3, "magnet": "ndfeb_n35eh", "rotor_lam": "steel_42crmo4", "stator_lam": "m270_35a", "cooling": "oil"},
+        {"magShape": "v", "p": 6, "slots": 36, "statorOD": 320, "statorID": 200, "axialLen": 320, "slotWidthRatio": 0.22, "slotDepth": 24, "magWidth": 22, "magThick": 4, "magnet": "ndfeb_n42uh", "rotor_lam": "steel_42crmo4", "stator_lam": "m250_35a", "cooling": "oil"},
+        {"magShape": "u", "p": 6, "slots": 36, "statorOD": 320, "statorID": 200, "axialLen": 280, "slotWidthRatio": 0.20, "slotDepth": 24, "magWidth": 34, "magThick": 4, "magnet": "ferrite",     "rotor_lam": "steel_42crmo4", "stator_lam": "m270_35a", "cooling": "oil"},
     ]
 
     history: list[dict] = []
