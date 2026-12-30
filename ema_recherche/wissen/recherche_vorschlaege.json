@@ -1,0 +1,463 @@
+{
+  "vorschlaege": [
+    {
+      "id": "V_333508bf",
+      "typ": "begriff",
+      "query": "Synchronmaschine Vollpol Schenkelpol Turbogenerator Erregerwicklung",
+      "grund": "Grundlegende Bauformen und Erregung sind Basis für PSM, IPM und EESM-Abgrenzung.",
+      "quelle": "WIKI_Synchronmaschine",
+      "status": "offen",
+      "erstellt": "2026-12-30 09:08"
+    },
+    {
+      "id": "V_99860b2b",
+      "typ": "ipc",
+      "query": "H02K 21/00 Synchronmaschinen mit permanenten Magneten und Erregerwicklung",
+      "grund": "IPC-Klasse deckt Synchronmaschinen ab und ermöglicht Patentabgrenzung zu PM- und fremderregten Ausführungen.",
+      "quelle": "WIKI_Synchronmaschine",
+      "status": "offen",
+      "erstellt": "2026-12-30 09:08"
+    },
+    {
+      "id": "V_eaf41e9e",
+      "typ": "organisation",
+      "query": "Brown Boveri Walzenläufer Erfindung Geschichte",
+      "grund": "Historische Herkunft der Vollpolmaschine relevant für Topologieentwicklung.",
+      "quelle": "WIKI_Synchronmaschine",
+      "status": "offen",
+      "erstellt": "2026-12-30 09:08"
+    },
+    {
+      "id": "V_c0a8b81e",
+      "typ": "begriff",
+      "query": "PMSM Ferritmagnet Speichen-Rotor magnetischer Fluss konzentrieren",
+      "grund": "Ferrit-Alternative zu Neodym und Rotor-Topologie für E-Maschinen relevant",
+      "quelle": "WIKI_Synchronous_motor",
+      "status": "offen",
+      "erstellt": "2026-12-30 09:09"
+    },
+    {
+      "id": "V_e644fd5a",
+      "typ": "ipc",
+      "query": "H02K 21/00 Permanentmagnet-Synchronmaschine Rotor",
+      "grund": "Patentrecherche zu PSM/IPM-Topologien und Magnetanordnungen",
+      "quelle": "WIKI_Synchronous_motor",
+      "status": "offen",
+      "erstellt": "2026-12-30 09:09"
+    },
+    {
+      "id": "V_61e60067",
+      "typ": "begriff",
+      "query": "Synchronmotor Reluktanz Hysteresis nicht erregter Rotor Kobaltstahl",
+      "grund": "Abgrenzung zu SynRM und PMa-SynRM für Topologie-Vergleich",
+      "quelle": "WIKI_Synchronous_motor",
+      "status": "offen",
+      "erstellt": "2026-12-30 09:09"
+    },
+    {
+      "id": "V_434d5dd5",
+      "typ": "begriff",
+      "query": "V-shaped embedded permanent magnet adjustable flux motor Alnico demagnetization",
+      "grund": "Direkte Recherche zu V-Form, Flussbarriere und Entmagnetisierungsfestigkeit bei Alnico-Magneten.",
+      "quelle": "CN105914927A",
+      "status": "offen",
+      "erstellt": "2026-12-30 09:12"
+    },
+    {
+      "id": "V_b7db5b79",
+      "typ": "organisation",
+      "query": "Harbin Institute of Technology permanent magnet synchronous motor adjustable flux",
+      "grund": "Weitere Patente und Publikationen des Inhabers zu einstellbaren Flussmaschinen und Magnettopologien.",
+      "quelle": "CN105914927A",
+      "status": "offen",
+      "erstellt": "2026-12-30 09:12"
+    },
+    {
+      "id": "V_fd7b3062",
+      "typ": "ipc",
+      "query": "H02K 1/27 V-shaped embedded permanent magnet rotor",
+      "grund": "Systematische Patentabdeckung für eingebettete V-förmige PM-Rotoren und Flussbarrieren.",
+      "quelle": "CN105914927A",
+      "status": "offen",
+      "erstellt": "2026-12-30 09:12"
+    },
+    {
+      "id": "V_70d4a94a",
+      "typ": "ipc",
+      "query": "H02K 1/27 V-förmiger eingebauter Permanentmagnet Flussbarriere Hochdrehzahl",
+      "grund": "Ermöglicht Vergleich mit verwandten IPM-Rotorpatenten zu Magnetanordnung und Brückenfestigkeit.",
+      "quelle": "CN106208450A",
+      "status": "offen",
+      "erstellt": "2026-12-30 09:12"
+    },
+    {
+      "id": "V_6021a532",
+      "typ": "begriff",
+      "query": "AlNiCo Entmagnetisierung tangential einstellbarer Flussmotor Harbin Institute of Technology",
+      "grund": "Prüft, ob die magnetisierungssteigernde Lösung für schwachemagnetische Magnete replizierbar und normbar ist.",
+      "quelle": "CN106208450A",
+      "status": "offen",
+      "erstellt": "2026-12-30 09:12"
+    },
+    {
+      "id": "V_b964abb3",
+      "typ": "organisation",
+      "query": "Harbin Institute of Technology Permanentmagnetmotor IPM Patente",
+      "grund": "Zeigt weitere Rotor- und Magnetkonzepte derselben Forschungsgruppe für Benchmarking.",
+      "quelle": "CN106208450A",
+      "status": "offen",
+      "erstellt": "2026-12-30 09:12"
+    },
+    {
+      "id": "V_f55b2163",
+      "typ": "ipc",
+      "query": "H02K 21/12 hybrid excitation permanent magnet brushless AC excitation",
+      "grund": "Vergleichbare Misch-Erregungsmaschinen mit Wechselstromerregung und Entmagnetisierungsvermeidung finden.",
+      "quelle": "CN109831082A",
+      "status": "offen",
+      "erstellt": "2026-12-30 09:13"
+    },
+    {
+      "id": "V_3822fe44",
+      "typ": "begriff",
+      "query": "eingebauter Permanentmagnet Quadraturachse Ankerreaktion Entmagnetisierung",
+      "grund": "Prüfen, ob die q-Achsen-Anordnung in IPM-Topologien bereits etabliert oder neuartig ist.",
+      "quelle": "CN109831082A",
+      "status": "offen",
+      "erstellt": "2026-12-30 09:13"
+    },
+    {
+      "id": "V_db1b764a",
+      "typ": "organisation",
+      "query": "Nanjing University of Aeronautics and Astronautics hybrid excitation motor patents",
+      "grund": "Weitere Patente und Publikationen desselben Antragstellers zu Misch-Erregungsmaschinen identifizieren.",
+      "quelle": "CN109831082A",
+      "status": "offen",
+      "erstellt": "2026-12-30 09:13"
+    },
+    {
+      "id": "V_a991e9d2",
+      "typ": "ipc",
+      "query": "H02K 1/27 V-shaped segmented permanent magnet rotor flux barrier",
+      "grund": "Vergleichbare IPM-Rotorgeometrien und Reluktanzkonzepte systematisch finden.",
+      "quelle": "CN109921531A",
+      "status": "offen",
+      "erstellt": "2026-12-30 09:14"
+    },
+    {
+      "id": "V_d3f682e1",
+      "typ": "begriff",
+      "query": "segmentierte V-Magnetanordnung magnetische Schwächung Reluktanzdrehmoment",
+      "grund": "Auswirkung der Segmentierung auf Drehmoment und Feldschwächung bewerten.",
+      "quelle": "CN109921531A",
+      "status": "offen",
+      "erstellt": "2026-12-30 09:14"
+    },
+    {
+      "id": "V_f31b2734",
+      "typ": "organisation",
+      "query": "Harbin University of Science and Technology permanent magnet motor rotor patent",
+      "grund": "Weitere Rotor- und Kühlungskonzepte desselben Anmelders identifizieren.",
+      "quelle": "CN109921531A",
+      "status": "offen",
+      "erstellt": "2026-12-30 09:14"
+    },
+    {
+      "id": "V_0f1da8b3",
+      "typ": "ipc",
+      "query": "H02K 1/27 eingebauter Permanentmagnet V-Form Flussbarriere",
+      "grund": "Ermöglicht Vergleich mit ähnlichen IPM-Rotorpatenten und Brückenkonzepten für hohe Drehzahlen.",
+      "quelle": "CN111130241B",
+      "status": "offen",
+      "erstellt": "2026-12-30 09:14"
+    },
+    {
+      "id": "V_862796b3",
+      "typ": "begriff",
+      "query": "variable leakage flux embedded PM rotor traction",
+      "grund": "Hilft, internationale Patente und Publikationen zum Streufluss-Management zu finden.",
+      "quelle": "CN111130241B",
+      "status": "offen",
+      "erstellt": "2026-12-30 09:14"
+    },
+    {
+      "id": "V_ca7e5218",
+      "typ": "organisation",
+      "query": "China Aviation Industry Group Jincheng Nanjing Electromechanical Hydraulic Engineering Research Center patents",
+      "grund": "Zeigt weitere Rotor- und Traktionsmotor-Konzepte desselben Inhabers auf.",
+      "quelle": "CN111130241B",
+      "status": "offen",
+      "erstellt": "2026-12-30 09:14"
+    },
+    {
+      "id": "V_1ba6c897",
+      "typ": "ipc",
+      "query": "H02K 1/2766 Flusskonzentration IPM Innenläufer",
+      "grund": "Ermöglicht Vergleich ähnlicher Flusskonzentrations-Topologien und Schutzumfangsanalyse.",
+      "quelle": "CN111149281B",
+      "status": "offen",
+      "erstellt": "2026-12-30 09:15"
+    },
+    {
+      "id": "V_e6572fcf",
+      "typ": "begriff",
+      "query": "Mitsubishi Electric permanent-magnet-like IPM reluctance rotor",
+      "grund": "Findet verwandte Anmeldungen und technische Details zur PM-artigen Reluktanzwirkung.",
+      "quelle": "CN111149281B",
+      "status": "offen",
+      "erstellt": "2026-12-30 09:15"
+    },
+    {
+      "id": "V_9255db23",
+      "typ": "organisation",
+      "query": "Mitsubishi Electric Mobility Corp E-Motor IPM Patentfamilie CN111149281",
+      "grund": "Zeigt Serien- und OEM-Kontexte sowie weitere Familienmitglieder des Patents.",
+      "quelle": "CN111149281B",
+      "status": "offen",
+      "erstellt": "2026-12-30 09:15"
+    },
+    {
+      "id": "V_69ffe71d",
+      "typ": "ipc",
+      "query": "H02K 1/27 Hilfsmagnet Entmagnetisierung IPM",
+      "grund": "Ergänzende Patente zu quer magnetisierten Hilfsmagneten und Polgrenzen finden.",
+      "quelle": "JP2019030206A",
+      "status": "offen",
+      "erstellt": "2026-12-30 09:16"
+    },
+    {
+      "id": "V_1fee4f1f",
+      "typ": "begriff",
+      "query": "auxiliary magnet quadrature axis demagnetization suppression IPM",
+      "grund": "Internationale Literatur und Patente zu derselben Magnettopologie recherchieren.",
+      "quelle": "JP2019030206A",
+      "status": "offen",
+      "erstellt": "2026-12-30 09:16"
+    },
+    {
+      "id": "V_74f6d42c",
+      "typ": "organisation",
+      "query": "Denso IPM Hilfsmagnet Rotor Patentfamilie WO2019026932",
+      "grund": "Patentfamilie und spätere Ausführungsformen des Erfinders systematisch erfassen.",
+      "quelle": "JP2019030206A",
+      "status": "offen",
+      "erstellt": "2026-12-30 09:16"
+    },
+    {
+      "id": "V_1082fe7d",
+      "typ": "ipc",
+      "query": "H02K 1/27 Innenmagnet Rotor Hochgeschwindigkeit",
+      "grund": "Vergleichbare IPM-Rotorgeometrien und mechanische Stabilisierungskonzepte finden.",
+      "quelle": "JP2020005459A",
+      "status": "offen",
+      "erstellt": "2026-12-30 09:17"
+    },
+    {
+      "id": "V_fc5d7b18",
+      "typ": "organisation",
+      "query": "Ebara Corp Permanentmagnetmotor Rotor Patent",
+      "grund": "Weitere Anmeldungen desselben Inhabers zu Rotor- und Magnetanordnungen identifizieren.",
+      "quelle": "JP2020005459A",
+      "status": "offen",
+      "erstellt": "2026-12-30 09:17"
+    },
+    {
+      "id": "V_e111f72c",
+      "typ": "begriff",
+      "query": "inner outer permanent magnet rotor centrifugal force demagnetization",
+      "grund": "Internationale Literatur zur kombinierten Innen-/Außenmagnet-Anordnung und Entmagnetisierungsfestigkeit suchen.",
+      "quelle": "JP2020005459A",
+      "status": "offen",
+      "erstellt": "2026-12-30 09:17"
+    },
+    {
+      "id": "V_498e3acc",
+      "typ": "begriff",
+      "query": "IPMSM rotor temperature estimation high-frequency injection DTC",
+      "grund": "Ergänzende Arbeiten zur sensorlosen Temperaturschätzung und zu alternativen Injektionsmethoden für DTC finden.",
+      "quelle": "ARXIV_2106_02116",
+      "status": "offen",
+      "erstellt": "2026-12-30 09:19"
+    },
+    {
+      "id": "V_415fb787",
+      "typ": "organisation",
+      "query": "Georgia Institute of Technology IPMSM demagnetization monitoring",
+      "grund": "Weitere Publikationen der Autoren zu Entmagnetisierungsdiagnose und DTC-Regelung identifizieren.",
+      "quelle": "ARXIV_2106_02116",
+      "status": "offen",
+      "erstellt": "2026-12-30 09:19"
+    },
+    {
+      "id": "V_f8880176",
+      "typ": "ipc",
+      "query": "H02P 21/00 temperature estimation permanent magnet synchronous machine",
+      "grund": "Patente zu sensorlosen Temperatur- und Entmagnetisierungserkennung in PM-Maschinen recherchieren.",
+      "quelle": "ARXIV_2106_02116",
+      "status": "offen",
+      "erstellt": "2026-12-30 09:19"
+    },
+    {
+      "id": "V_6f2c7b13",
+      "typ": "begriff",
+      "query": "drive-cycle-aware topology optimization IPMSM magnet reduction",
+      "grund": "Ergänzt die fahrzyklusbewusste Topologieoptimierung um internationale Arbeiten zu Magnetreduktion und Wirkungsgrad.",
+      "quelle": "ARXIV_2604_10640",
+      "status": "offen",
+      "erstellt": "2026-12-30 09:21"
+    },
+    {
+      "id": "V_1cdf83db",
+      "typ": "organisation",
+      "query": "Technische Universität Berlin Elektrische Antriebe IPMSM Topologieoptimierung",
+      "grund": "Ermöglicht die Suche nach weiteren Publikationen und Patenten der Autorengruppe zu IPM-Rotoroptimierung.",
+      "quelle": "ARXIV_2604_10640",
+      "status": "offen",
+      "erstellt": "2026-12-30 09:21"
+    },
+    {
+      "id": "V_1ee288bc",
+      "typ": "ipc",
+      "query": "H02K 1/27 flux barrier topology optimization permanent magnet",
+      "grund": "Findet Patente zu Flussbarrieren und Magnetgeometrien für Innenläufer mit eingebauten Permanentmagneten.",
+      "quelle": "ARXIV_2604_10640",
+      "status": "offen",
+      "erstellt": "2026-12-30 09:21"
+    },
+    {
+      "id": "V_bc1e44f4",
+      "typ": "ipc",
+      "query": "H02K 1/27 V-förmige Permanentmagnetanordnung Flussbarriere Brücke hohe Drehzahl",
+      "grund": "Ermöglicht Vergleich mit bestehenden IPM-Rotorpatenten zu Magnetanordnung und Brückenfestigkeit.",
+      "quelle": "WO2026233017A1",
+      "status": "offen",
+      "erstellt": "2026-12-30 09:22"
+    },
+    {
+      "id": "V_0cb6b91e",
+      "typ": "organisation",
+      "query": "Chery Automobile IPM Rotor Patent WO2026233017A1",
+      "grund": "Zeigt weitere Anmeldungen und Entwicklungsrichtung des Inhabers zu Innenläufer-Rotoren.",
+      "quelle": "WO2026233017A1",
+      "status": "offen",
+      "erstellt": "2026-12-30 09:22"
+    },
+    {
+      "id": "V_f0628a19",
+      "typ": "begriff",
+      "query": "IPM Rotor V-Anordnung Flussbarriere mechanische Festigkeit hohe Drehzahl",
+      "grund": "Hilft, Entmagnetisierungs- und Zentrifugalbeanspruchung der Magnettaschen systematisch zu recherchieren.",
+      "quelle": "WO2026233017A1",
+      "status": "offen",
+      "erstellt": "2026-12-30 09:22"
+    },
+    {
+      "id": "V_00bb3e8d",
+      "typ": "begriff",
+      "query": "NdFeB Sintermagnet Entmagnetisierung Temperatur Koerzitivfeldstärke",
+      "grund": "Für E-Maschinen relevant, da NdFeB bei hoher Betriebstemperatur entmagnetisiert werden kann.",
+      "quelle": "saint_langma_company_catalog",
+      "status": "offen",
+      "erstellt": "2026-12-30 09:23"
+    },
+    {
+      "id": "V_2f28c8b3",
+      "typ": "organisation",
+      "query": "Saint Langma NdFeB SmCo Lieferkette Seltene Erden",
+      "grund": "Prüfung von Lieferkettenresilienz und Zertifizierung chinesischer Magnethersteller.",
+      "quelle": "saint_langma_company_catalog",
+      "status": "offen",
+      "erstellt": "2026-12-30 09:23"
+    },
+    {
+      "id": "V_5a8b17e8",
+      "typ": "ipc",
+      "query": "H01F 1/08 NdFeB Permanentmagnet Patente",
+      "grund": "Recherche zu Schutzrechten für Hochenergie-NdFeB-Magnete und Beschichtungen.",
+      "quelle": "saint_langma_company_catalog",
+      "status": "offen",
+      "erstellt": "2026-12-30 09:23"
+    },
+    {
+      "id": "V_da6e3c9c",
+      "typ": "ipc",
+      "query": "H02K 1/24 flux barrier filled secondary conductor SynRM",
+      "grund": "Vergleichbare Patente zu gefüllten Flussbarrieren und Line-Start-Reluktanzmaschinen finden",
+      "quelle": "JP7455697B2",
+      "status": "offen",
+      "erstellt": "2026-12-30 09:26"
+    },
+    {
+      "id": "V_dc336e5e",
+      "typ": "begriff",
+      "query": "Line-Start Synchronous Reluctance Motor synchronous pull-in allowable inertia",
+      "grund": "Literatur zum Anlaufverhalten und zulässigen Trägheitsmoment bei LS-SynRM recherchieren",
+      "quelle": "JP7455697B2",
+      "status": "offen",
+      "erstellt": "2026-12-30 09:26"
+    },
+    {
+      "id": "V_148a3e30",
+      "typ": "organisation",
+      "query": "Toshiba JP7455697B2 rotor core flux barrier",
+      "grund": "Weitere Toshiba-Anmeldungen zur Rotorkern- und Flussbarrierenauslegung identifizieren",
+      "quelle": "JP7455697B2",
+      "status": "offen",
+      "erstellt": "2026-12-30 09:26"
+    },
+    {
+      "id": "V_ceb68047",
+      "typ": "begriff",
+      "query": "NdFeB Sintermagnet Entmagnetisierung Temperatur Motor",
+      "grund": "Prüfen, ob Saint Langma Angaben zu Koerzitivfeldstärke, Curie-Temperatur und Entmagnetisierungsverhalten für E-Maschinen liefert.",
+      "quelle": "saint_langma_product_catalog",
+      "status": "offen",
+      "erstellt": "2026-12-30 09:26"
+    },
+    {
+      "id": "V_e4ab53fd",
+      "typ": "organisation",
+      "query": "Beijing Saint Langma Technology Group Patente NdFeB",
+      "grund": "Die fast 100 nationalen Patente können relevante Magnet- und Motor-Magnet-Konstruktionen enthalten.",
+      "quelle": "saint_langma_product_catalog",
+      "status": "offen",
+      "erstellt": "2026-12-30 09:26"
+    },
+    {
+      "id": "V_1bc47ec8",
+      "typ": "ipc",
+      "query": "H01F 1/08 H02K 1/27 Permanentmagnet E-Maschine",
+      "grund": "IPC-Abgleich zwischen Magnetwerkstoff und Rotor-Magnetanordnungen für PSM/IPM.",
+      "quelle": "saint_langma_product_catalog",
+      "status": "offen",
+      "erstellt": "2026-12-30 09:26"
+    },
+    {
+      "id": "V_446b572e",
+      "typ": "ipc",
+      "query": "IEC 60034-30 IE4 IE5 Wirkungsgrad Käfigläufermotor 75 kW",
+      "grund": "Aktuelle Grenzwerte und Auslegungsspielräume für hoch effiziente Asynchronmaschinen ableiten.",
+      "quelle": "WIKI_IEC_60034",
+      "status": "offen",
+      "erstellt": "2026-12-30 09:28"
+    },
+    {
+      "id": "V_3a470647",
+      "typ": "begriff",
+      "query": "Verordnung EU 1781/2019 Ökodesign Elektromotoren Drehzahlregelungsgeräte",
+      "grund": "Rechtliche Pflichten und Übergangsfristen für Hersteller und OEMs prüfen.",
+      "quelle": "WIKI_IEC_60034",
+      "status": "offen",
+      "erstellt": "2026-12-30 09:28"
+    },
+    {
+      "id": "V_1f352929",
+      "typ": "begriff",
+      "query": "IE5 Ultra-Premium-Wirkungsgrad Asynchronmaschine vs Permanentmagnetmaschine",
+      "grund": "Vergleich der Erreichbarkeit von IE5 mit ASM gegenüber PSM/IPM und SynRM.",
+      "quelle": "WIKI_IEC_60034",
+      "status": "offen",
+      "erstellt": "2026-12-30 09:28"
+    }
+  ]
+}

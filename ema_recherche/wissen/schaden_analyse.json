@@ -1,0 +1,30 @@
+{
+  "zusammenfassung": {
+    "anzahl_komponenten": 8,
+    "doppelte_fallen": 3,
+    "zert_fallen": 4,
+    "design_regeln": 4
+  },
+  "komponenten": [
+    {"id": "EK-01", "name": "PM-Magnete (NdFeB/Ferrit)", "zone": "Rotor", "W": 3, "S": 5, "R": 15, "K_rep": 5, "K_b": 4, "Z": 4, "H": 4.35, "klasse": "Doppelte Falle", "risiko": "Thermische/Kurzschluss-Entmagnetisierung (Ferrit bei -40 °C, NdFeB bei >T_max); China-Lieferkette Dy/Tb.", "norm": "IEC 60034-1"},
+    {"id": "EK-02", "name": "Rotor-Magnetstege & Blechpaket", "zone": "Rotor", "W": 2, "S": 5, "R": 10, "K_rep": 5, "K_b": 3, "Z": 4, "H": 4.00, "klasse": "Kritisch", "risiko": "Fliehkraft-Bersten bei >=20.000 1/min; nur hochfeste Stähle (42CrMo4) oder CFK-Bandage.", "norm": "Berstprüfung 1,2×n_max"},
+    {"id": "EK-03", "name": "Welle-Nabe-Verbindung & Hohlwelle", "zone": "Mechanik", "W": 4, "S": 4, "R": 16, "K_rep": 4, "K_b": 3, "Z": 3, "H": 3.35, "klasse": "Doppelte Falle", "risiko": "Pressverband-Lösedrehzahl in eigenen Läufen bei ~13.605–14.139 1/min < 20.000 1/min.", "norm": "DIN 7190"},
+    {"id": "EK-04", "name": "Hairpin-Stator & Isolation (800 V)", "zone": "Stator", "W": 3, "S": 5, "R": 15, "K_rep": 5, "K_b": 3, "Z": 4, "H": 4.00, "klasse": "Doppelte Falle", "risiko": "Teilentladung (PDIV) durch schnelle SiC-Schaltflanken (du/dt), AC-Verluste bei >1 kHz.", "norm": "IEC 60034-18-41 / IEC 60664-1"},
+    {"id": "EK-05", "name": "Wälzlager & Lagerströme (EDM)", "zone": "Mechanik", "W": 3, "S": 4, "R": 12, "K_rep": 3, "K_b": 2, "Z": 3, "H": 2.65, "klasse": "Überwachen", "risiko": "Kapazitive/zirkulierende Lagerströme durch PWM -> Riffelbildung.", "norm": "ISO 281"},
+    {"id": "EK-06", "name": "Ölspritzkühlung & Dichtungen", "zone": "Thermik", "W": 2, "S": 4, "R": 8, "K_rep": 2, "K_b": 2, "Z": 3, "H": 2.30, "klasse": "Beherrschbar", "risiko": "Öl-Verträglichkeit mit Drahtlack/Elastomeren, Planschverluste im Luftspalt.", "norm": "UN R100 / IP6K9K"},
+    {"id": "EK-07", "name": "800-V-SiC-Inverter", "zone": "LE", "W": 2, "S": 4, "R": 8, "K_rep": 2, "K_b": 4, "Z": 5, "H": 3.60, "klasse": "Rep./Zert.-Falle", "risiko": "Kriechstrecke HV/LV <8 mm, thermische Zyklusfestigkeit SiC, EMI.", "norm": "UN R100 / ISO 26262 / IEC 60664-1"},
+    {"id": "EK-08", "name": "Planetengetriebe (i=9,5)", "zone": "Getriebe", "W": 2, "S": 4, "R": 8, "K_rep": 3, "K_b": 2, "Z": 3, "H": 2.65, "klasse": "Beherrschbar", "risiko": "Zahnfuß-/Flankenermüdung, Planschverluste bei hoher Eingangsdrehzahl.", "norm": "ISO 6336"}
+  ],
+  "zert_fallen": [
+    {"id": "ZF-01", "titel": "800-V-Teilentladungs-Nachweis (IEC 60034-18-41)", "risiko": "Überspannungsspitzen durch SiC-du/dt zerstören Drahtlack.", "hinweis": "Indiz, keine Rechtsberatung"},
+    {"id": "ZF-02", "titel": "HV-Luft- und Kriechstrecken (IEC 60664-1 / UN R100)", "risiko": "Bei 800 V und Verschmutzungsgrad 2 mindestens 8,0 mm Kriechstrecke HV/LV.", "hinweis": "Indiz, keine Rechtsberatung"},
+    {"id": "ZF-03", "titel": "Berstdrehzahl >= 1,2×n_max", "risiko": "Änderung von Rotor-Werkstoff, Stegbreite oder Magnetmasse erfordert erneuten Festigkeits-/Berstnachweis.", "hinweis": "Indiz, keine Rechtsberatung"},
+    {"id": "ZF-04", "titel": "EU-Ökodesign (EU) 2019/1781", "risiko": "Verbindliche Wirkungsgradklassen (IE4/IE5) für Industriemotoren.", "hinweis": "Indiz, keine Rechtsberatung"}
+  ],
+  "design_regeln": [
+    {"id": "DR-01", "titel": "Temperaturreserve Magnete", "text": "Ziel T_mag ~70–100 °C mit aktiver Kühlung, damit günstigeres NdFeB (N42SH) statt teurem N35EH ausreicht."},
+    {"id": "DR-02", "titel": "Entmagnetisierung immer doppelt prüfen", "text": "Bei NdFeB bei T_max + Kurzschluss, bei Ferrit zusätzlich Kältestart (-40 °C) prüfen."},
+    {"id": "DR-03", "titel": "Hohlwelle als Standard-Option", "text": "42–60 mm Bohrung spart 3–4 kg und erlaubt direkte Rotor-Innenkühlung ohne Steifigkeitsverlust."},
+    {"id": "DR-04", "titel": "Formschluss ab >14.000 1/min", "text": "Pressverband allein löst bei Dünnwand-Hohlwelle frühzeitig — Lösedrehzahl immer prüfen."}
+  ]
+}

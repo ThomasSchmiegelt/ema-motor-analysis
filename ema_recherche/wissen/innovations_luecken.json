@@ -1,0 +1,29 @@
+{
+  "cluster": [
+    {"id": "C1", "name": "Magnetfreie & seltenerdreduzierte Traktion", "fokus": "EESM, SynRM, Ferrit-PMa-SynRM ohne schwere Seltene Erden (Dy/Tb)", "schwerpunkte": ["S02", "S05", "S08"], "relevanz": "hoch"},
+    {"id": "C2", "name": "Leichtbau-20k-rpm-E-Achse (<140 kg)", "fokus": "Hohlwelle, 42CrMo4/CFK-Bandage, hoher Polpaarzahl + Planetengetriebe", "schwerpunkte": ["S01", "S09", "S12", "S14"], "relevanz": "sehr hoch"},
+    {"id": "C3", "name": "Kühle Magnete (<100 °C) & Direktkühlung", "fokus": "Wickelkopf-Ölspritzkühlung (FluidX3D), Hohlwellen-Ölkanal, Hairpin-AC-Verlustsenkung", "schwerpunkte": ["S08", "S10", "S11"], "relevanz": "sehr hoch"},
+    {"id": "C4", "name": "Axialfluss-Kompaktantrieb (AFM/YASA)", "fokus": "Hohe Drehmomentdichte, modulare Stator-Fertigung, Öl-Direktkühlung", "schwerpunkte": ["S04", "S07", "S11"], "relevanz": "hoch"},
+    {"id": "C5", "name": "800-V-SiC-System & Teilentladung", "fokus": "IEC 60034-18-41, IEC 60664-1, Lagerströme/EDM, integrierter 3-Platinen-Inverter", "schwerpunkte": ["S10", "S12", "S14", "S15"], "relevanz": "hoch"}
+  ],
+  "weissraum_matrix": [
+    {"id": "WR-01", "schnittstelle": "S02 × S08", "titel": "Demag-sichere Ferrit-PMa-SynRM bis -40 °C", "befund_graph": "In Lauf 20261229_212313 (140,5 kg, 68 °C) schlug Ferrit-Entmagnetisierung bei 3 mm Magnetdicke fehl (-0,161 T).", "bezug_ema": "20261229_212313", "innovationshebel": "Dickere Ferrit-Taschen (5-6 mm) oder hybride Ferrit/NdFeB-Barrieren + Kurzschluss-Begrenzung."},
+    {"id": "WR-02", "schnittstelle": "S01 × S11", "titel": "Kühle HT-NdFeB (<100 °C) ohne Dy/Tb-Überdimensionierung", "befund_graph": "N35EH hält 200 °C, ist aber teuer (Faktor 2,1) und schwer (295,7 kg in 20261229_192832).", "bezug_ema": "20261229_192832", "innovationshebel": "Direkte Ölspritz- & Hohlwellenkühlung senkt T_mag auf 70-100 °C -> N42SH reicht mit großer Reserve."},
+    {"id": "WR-03", "schnittstelle": "S12 × S09", "titel": "Formschlüssige Hohlwelle für 20.000 1/min", "befund_graph": "Pressverband-Lösedrehzahl lag bei nur 13.605–14.139 1/min (beide Referenzläufe).", "bezug_ema": "20261229_212313", "innovationshebel": "Rändel-/Steckverzahnung oder höheres Übermaß + CFK-Bandage kombiniert mit 42-mm-Hohlwelle."},
+    {"id": "WR-04", "schnittstelle": "S13 × S01", "titel": "Rastmoment <= 8 % bei hoher Ausnutzung", "befund_graph": "Ungeschrägte Ganzloch-Auslegungen (kgV=36/42) erreichten 38,5–144 % Rastmoment.", "bezug_ema": "20261229_212313", "innovationshebel": "Stufen-Schrägung im Rotor, asymmetrische Flussbarrieren oder Bruchloch-Kombination."},
+    {"id": "WR-05", "schnittstelle": "S05 × S14", "titel": "Bürstenlose EESM am 800-V-SiC-Inverter", "befund_graph": "Kein NdFeB-Risiko, variabler Fluss spart Teillastverluste (BMW/ZF/Mahle).", "bezug_ema": "S05", "innovationshebel": "Induktive Hochfrequenz-Erregung + integrierter 3-Board-SiC-Inverter."},
+    {"id": "WR-06", "schnittstelle": "S11 × S12 × PF03", "titel": "Hohlwellen-Sperrluftvorhang (Centrifugal Air Curtain) gegen Luftspalt-Ölplanschen", "befund_graph": "Bei 20.000 1/min (20261230_113128: v_u=194,8 m/s) kostet schon 5-%-Ölnebel im Luftspalt ~38,7 kW vs. 1,07 kW reine Luftreibung; ein GFK-Spaltrohr kostet dagegen 0,6–1,0 mm Luftspalt & 5–10 % Moment.", "bezug_ema": "20261230_113128", "innovationshebel": "Entölte Sperrluft aus der Hohlwelle durch radiale Kanäle in der Skew-Mittenfuge (Gratis-Fliehkraft-Überdruck 180 mbar @ 20k rpm, Drossel auf 4–6 l/s -> nur ~152–228 W Coriolis-Verlust!) + geschlossener Zyklon-Entöler."}
+  ],
+  "komponenten_partner": [
+    {"bauteil_ema": "BT-Rotor/IPM", "komponente": "Magnettaschen & Stege (20k rpm)", "weissraum": "Kombination Steg-SF >=2,0 + kühle Magnete", "partner_match": ["Tesla", "BYD", "KIT (ETI) / RWTH ISEA"], "fto_hinweis": "Indiz, keine Rechtsberatung: V-/Doppel-V-Taschen stark patentiert."},
+    {"bauteil_ema": "BT-Kühlung", "komponente": "Spritzöl-Wickelkopf & Hohlwelle", "weissraum": "Geringe Planschverluste trotz Direktkühlung", "partner_match": ["Lucid Motors", "BYD", "Mahle"], "fto_hinweis": "Indiz, keine Rechtsberatung: Microjet-Düsenkonzepte prüfen."},
+    {"bauteil_ema": "BT-Welle", "komponente": "Hohlwelle & Welle-Nabe >20k rpm", "weissraum": "Lösedrehzahl >22.000 1/min bei Dünnwand", "partner_match": ["Schaeffler / Vitesco", "ZF Friedrichshafen"], "fto_hinweis": "Indiz, keine Rechtsberatung: Stromisolierte Lager."},
+    {"bauteil_ema": "BT-Inverter", "komponente": "800-V-SiC-3-Board-Umrichter", "weissraum": "Hohe PDIV + EMI-Filter kompakt integriert", "partner_match": ["Bosch", "Lucid Motors", "Siemens"], "fto_hinweis": "Indiz, keine Rechtsberatung: IEC 60664-1 Kriechstrecke >=8 mm."}
+  ],
+  "konzepte": [
+    {"id": "IK-01", "titel": "140-kg-Leichtbau-PSM mit N42SH & Hohlwelle", "kern": "Basis 20261229_212313 (OD 290, L 280, g 1,8 mm, 42-mm-Hohlwelle), Wechsel auf N42SH oder 5-6 mm Ferrit + Stufenschrägung.", "reife": "Konzept (bereit für EMA-Lauf)"},
+    {"id": "IK-02", "titel": "Magnetfreie EESM mit induktiver Erregung", "kern": "Eliminiert Seltene-Erden- & Entmagnetisierungsrisiko vollständig; sehr hoher WLTP-Teillastwirkungsgrad.", "reife": "Voruntersuchung"},
+    {"id": "IK-03", "titel": "Kompakte Öl-direktgekühlte AFM (Dual-Rotor)", "kern": "Maximale Drehmomentdichte bei geringer Baulänge; kritisch sind Axiallager & Stator-Fertigung.", "reife": "Recherche"},
+    {"id": "IK-04", "titel": "Hohlwellen-Sperrluftvorhang (Air Purge) gegen Luftspalt-Ölverluste (Nutzer-Idee)", "kern": "Entölte Luft aus Hohlwelle über radiale Kanäle in der Skew-Mittenfuge in den Luftspalt (Eigen-Überdruck 180 mbar @ 20k rpm, Einlass-Drossel auf 4–6 l/s -> ~150–230 W Coriolis-Leistung, spart kW-große Öl-Planschverluste & ersetzt ein Luftspalt-Spaltrohr); geschlossener Kreislauf über Zyklon-Entöler, optional als koaxiale Doppel-Lanze mit Rotor-Ölkühlung.", "reife": "In Untersuchung (1D-Netzwerk + FluidX3D)"}
+  ]
+}

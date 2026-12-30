@@ -1,0 +1,24 @@
+{
+  "zusammenfassung": {
+    "anzahl_positionen": 8,
+    "anzahl_schnittstellen": 5,
+    "referenz_motor": "20261229_212313 (140,5 kg, 200 kW / 350 Nm / 20k rpm)"
+  },
+  "positionen": [
+    {"pos": "E1.1", "name": "Stator-Blechpaket (M270-35A / NO20)", "typ": "DETAIL", "lieferzeit_wo": 12, "zweitquelle": "ja", "hinweis": "Kleine Stanzkantenverluste, optional Paketierung geklebt (Backlack)."},
+    {"pos": "E1.2", "name": "Hairpin-Kupferwicklung & Isoliersystem", "typ": "DETAIL", "lieferzeit_wo": 10, "zweitquelle": "ja", "hinweis": "800-V-Klasse, PDIV-geprüft, Nut-Check g_nut_passt."},
+    {"pos": "E2.1", "name": "Rotor-Blechpaket (42CrMo4 / hochfest)", "typ": "DETAIL", "lieferzeit_wo": 14, "zweitquelle": "bedingt", "hinweis": "Berstsicher bis 20.000 1/min (SF >= 1,5)."},
+    {"pos": "E2.2", "name": "Magnete (N42SH / Ferrit Y30)", "typ": "KAUFTEIL_ENVELOPE", "lieferzeit_wo": 18, "zweitquelle": "kritisch (NdFeB)", "hinweis": "Segmentiert gegen Wirbelströme, Kleber >= 150 °C."},
+    {"pos": "E2.3", "name": "Hohlwelle (42 mm Bohrung)", "typ": "DETAIL", "lieferzeit_wo": 8, "zweitquelle": "ja", "hinweis": "Gewichtsersparnis ~3–4 kg, Kühlölkanal-fähig."},
+    {"pos": "E3.1", "name": "Gehäuse mit Ölspritz-Düsenring", "typ": "DETAIL", "lieferzeit_wo": 10, "zweitquelle": "ja", "hinweis": "AlSi-Druckguss / CNC, FluidX3D-validierte Düsenposition."},
+    {"pos": "E3.2", "name": "Hochdrehzahl-Lager (stromisoliert/Keramik)", "typ": "KAUFTEIL_ENVELOPE", "lieferzeit_wo": 8, "zweitquelle": "ja", "hinweis": "Schutz vor EDM-Lagerströmen bei 800 V SiC."},
+    {"pos": "E4.1", "name": "800-V-SiC-Inverter (3-Platinen-Set)", "typ": "KAUFTEIL_ENVELOPE", "lieferzeit_wo": 16, "zweitquelle": "bedingt", "hinweis": "6× IMZA120R020M1H, 3× UCC21750, STM32G474, HV/LV >= 8 mm."}
+  ],
+  "schnittstellen": [
+    {"id": "IF-1", "zwischen": "Rotor ↔ Stator", "groesse": "Luftspalt g = 1,2–2,0 mm, Planschverluste, B_gap"},
+    {"id": "IF-2", "zwischen": "Rotor ↔ Hohlwelle", "groesse": "Drehmoment 350+ Nm, Lösedrehzahl > 20.000 1/min"},
+    {"id": "IF-3", "zwischen": "Wickelkopf ↔ Spritzöl", "groesse": "Wärmeübergang α, Druckverlust, Lackverträglichkeit"},
+    {"id": "IF-4", "zwischen": "Inverter ↔ Stator", "groesse": "800 V DC, du/dt, f_sw = 35 kHz, EMV/PDIV"},
+    {"id": "IF-5", "zwischen": "Welle ↔ Planetengetriebe", "groesse": "i = 9,5, Axial-/Radialkräfte, Öldichtung"}
+  ]
+}

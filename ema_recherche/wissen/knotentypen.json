@@ -1,0 +1,99 @@
+{
+  "typen": {
+    "schwerpunkt": {
+      "name": "Schwerpunkt",
+      "farbe": "#ff6b4a",
+      "r": 12
+    },
+    "begriff": {
+      "name": "Fachbegriff",
+      "farbe": "#5ab0ff",
+      "r": 7
+    },
+    "partner": {
+      "name": "OEM / Partner",
+      "farbe": "#f0b429",
+      "r": 8
+    },
+    "patent": {
+      "name": "Patent (Indiz)",
+      "farbe": "#c084fc",
+      "r": 6
+    },
+    "artikel": {
+      "name": "Artikel / arXiv / RAG",
+      "farbe": "#34d399",
+      "r": 6
+    },
+    "aussage": {
+      "name": "Aussage",
+      "farbe": "#94a3b8",
+      "r": 4
+    },
+    "ema_lauf": {
+      "name": "EMA-Rechnung (db)",
+      "farbe": "#00e5ff",
+      "r": 9
+    },
+    "maschinen_referenz": {
+      "name": "Maschinen-Referenz",
+      "farbe": "#fb7185",
+      "r": 9
+    },
+    "werkstoff": {
+      "name": "Werkstoff / Magnet",
+      "farbe": "#a3e635",
+      "r": 8
+    },
+    "firma": {
+      "name": "Firma / Industrie",
+      "farbe": "#fb923c",
+      "r": 8
+    },
+    "universitaet": {
+      "name": "Universität",
+      "farbe": "#a78bfa",
+      "r": 8
+    },
+    "institut": {
+      "name": "Forschungsinstitut",
+      "farbe": "#38bdf8",
+      "r": 8
+    },
+    "komponente": {
+      "name": "Komponente",
+      "farbe": "#2dd4bf",
+      "r": 7
+    },
+    "material": {
+      "name": "Material",
+      "farbe": "#facc15",
+      "r": 7
+    },
+    "verfahren": {
+      "name": "Verfahren",
+      "farbe": "#e879f9",
+      "r": 7
+    },
+    "norm": {
+      "name": "Norm / IPC",
+      "farbe": "#94a3b8",
+      "r": 7
+    },
+    "problemfeld": {
+      "name": "Problemfeld",
+      "farbe": "#f43f5e",
+      "r": 10
+    },
+    "cad_simulation": {
+      "name": "CAD und Simulation",
+      "farbe": "#84cc16",
+      "r": 8
+    },
+    "datensatz_modell": {
+      "name": "Datensatz / KI-Modell",
+      "farbe": "#06b6d4",
+      "r": 9
+    }
+  }
+}

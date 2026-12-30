@@ -1436,6 +1436,19 @@ if GEN_MAGNETS:
             ["Magnets_N", "Magnets_S"]):
         if shapes:
             compound = Part.makeCompound(shapes) if len(shapes) > 1 else shapes[0]
+            if SKEW_SEGS_3D > 1 and abs(SKEW_DEG_3D) > 0.05:
+                _dz_m = axial / SKEW_SEGS_3D
+                _m_slices = []
+                for _sk in range(SKEW_SEGS_3D):
+                    _z0_m = -axial / 2.0 + _sk * _dz_m
+                    _bx_m = Part.makeBox(2.4 * R_rot, 2.4 * R_rot, _dz_m,
+                                         App.Vector(-1.2 * R_rot, -1.2 * R_rot, _z0_m))
+                    _sl_m = compound.common(_bx_m)
+                    _ang_m = -SKEW_DEG_3D / 2.0 + (_sk + 0.5) * (SKEW_DEG_3D / SKEW_SEGS_3D)
+                    _mm = App.Matrix(); _mm.rotateZ(math.radians(_ang_m))
+                    _m_slices.append(_sl_m.transformGeometry(_mm))
+                if _m_slices:
+                    compound = Part.makeCompound(_m_slices)
             _add(name, compound, rgb)
 
 # ── 4b. STAENDER der Gleichstrommaschine: Joch + Schenkelpole nach INNEN ──

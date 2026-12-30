@@ -343,21 +343,34 @@ def _run_in_blender() -> None:
     bpy.ops.wm.read_factory_settings(use_empty=True)
     scene = bpy.context.scene
 
-    # ── Render-Engine: Cycles CUDA (RTX 3090) mit CPU-Fallback + OIDN ──────
+    # ── Render-Engine: Cycles CUDA (RTX 3090) nur bei >=2,5 GiB freiem VRAM, sonst CPU (E-104-Fix) ──
     scene.render.engine = "CYCLES"
     use_gpu = False
+    vram_free_mib = None
     try:
-        prefs = bpy.context.preferences.addons["cycles"].preferences
-        prefs.compute_device_type = "CUDA"
-        prefs.get_devices()
-        for d in prefs.devices:
-            if d.type == "CUDA":
-                d.use = True
-                use_gpu = True
-            else:
-                d.use = False
+        _smi = subprocess.run(
+            ["nvidia-smi", "--query-gpu=memory.free", "--format=csv,noheader,nounits"],
+            capture_output=True, text=True, timeout=5,
+        )
+        if _smi.returncode == 0 and _smi.stdout.strip():
+            vram_free_mib = int(_smi.stdout.strip().splitlines()[0].strip())
     except Exception:
-        use_gpu = False
+        pass
+    if vram_free_mib is None or vram_free_mib >= 2500:
+        try:
+            prefs = bpy.context.preferences.addons["cycles"].preferences
+            prefs.compute_device_type = "CUDA"
+            prefs.get_devices()
+            for d in prefs.devices:
+                if d.type == "CUDA":
+                    d.use = True
+                    use_gpu = True
+                else:
+                    d.use = False
+        except Exception:
+            use_gpu = False
+    else:
+        print(f"[pcb_3d] Wenig freies VRAM ({vram_free_mib} MiB < 2500 MiB) -> CPU-Fallback (E-104-Schutz)")
 
     scene.cycles.device = "GPU" if use_gpu else "CPU"
     scene.cycles.samples = samples if use_gpu else min(samples, 64)

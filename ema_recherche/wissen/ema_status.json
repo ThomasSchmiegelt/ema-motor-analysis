@@ -1,0 +1,30 @@
+{
+  "quelle": "~/cae_projekte/_db/rechnungen.db (read-only Snapshot)",
+  "stand": "2026-12-30 20:41",
+  "gesamt_laeufe": 255,
+  "importierte_knoten": 25,
+  "referenz_ziel": "200 kW / 350 Nm / 20.000 1/min (< 150 kg, T_mag ~90 °C, Hohlwelle)",
+  "meilensteine": [
+    {
+      "projekt_id": "20261229_212313",
+      "typ": "pmsm",
+      "P_kW": 430.8,
+      "T_Nm": null,
+      "masse_kg": null,
+      "T_mag_C": 68.0
+    },
+    {
+      "projekt_id": "20261229_192832",
+      "typ": "pmsm",
+      "P_kW": 552.4,
+      "T_Nm": null,
+      "masse_kg": null,
+      "T_mag_C": 172.7
+    }
+  ],
+  "offene_punkte": [
+    "Demag-sichere ~140-kg-Variante (N42SH oder Ferrit 5-6 mm)",
+    "Rastmoment <= 8 % (Schrägung / Bruchloch)",
+    "Welle-Nabe für 20.000 1/min (Pressverband löst bei ~13.600-14.100 1/min)"
+  ]
+}

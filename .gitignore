@@ -141,3 +141,29 @@ restopen.sh
 
 # Ereignisprotokoll der Sitzungen: bleibt lokal, nie ins Repo
 protokoll/
+
+# EMA-Wissensplattform (ema_recherche): nur Code, Seeds, Konfiguration & TSV-Listen
+# werden versioniert. Datenbanken, PDFs, Rohtexte, Caches & generiertes HTML werden
+# lokal per `bash ema_recherche/regeneriere.sh` erzeugt.
+ema_recherche/*.sqlite
+ema_recherche/*.sqlite-journal
+ema_recherche/*.sqlite-wal
+ema_recherche/dokumente/
+ema_recherche/obsidian/
+ema_recherche/uebersetzungen/
+ema_recherche/forschung/recherche_ablage/
+ema_recherche/forschung/patent_ablage/
+ema_recherche/forschung/pakete/
+ema_recherche/forschung/ergebnis/
+ema_recherche/forschung/verlauf.log
+ema_recherche/forschung/STOP
+ema_recherche/forschung/ARXIV.md
+ema_recherche/forschung/WISSEN.md
+ema_recherche/forschung/PATENTE.md
+ema_recherche/forschung/GESETZE.md
+ema_recherche/forschung/STANDARDS.md
+ema_recherche/forschung/OSS.md
+ema_recherche/forschung/GESAMTBERICHT.md
+ema_recherche/wissen/gesucht_verlauf.json
+ema_recherche/wissen/recherche_queue.json
+ema_recherche/pipeline/__pycache__/

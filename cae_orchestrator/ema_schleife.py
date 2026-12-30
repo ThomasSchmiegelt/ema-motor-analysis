@@ -56,6 +56,7 @@ SEARCH_BOUNDS = {
     "magWidth": (16.0, 60.0, float),
     "magThick": (3.0, 14.0, float),
     "magAngle": (90.0, 150.0, float),
+    "skew_deg": (0.0, 15.0, float),
     "p": (2, 10, int),
     "slots": (12, 72, int),
 }

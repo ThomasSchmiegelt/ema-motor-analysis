@@ -1,0 +1,1548 @@
+{
+  "partner": [
+    {
+      "id": "PAR:Tesla",
+      "name": "Tesla",
+      "typ": "OEM",
+      "land": "US",
+      "fokus": "IPM-SynRM, Carbon-Sleeve (Model S Plaid), SiC-Inverter",
+      "sp": [
+        "S01",
+        "S02",
+        "S03",
+        "S04"
+      ],
+      "sch": [
+        "S01",
+        "S02",
+        "S03",
+        "S04"
+      ]
+    },
+    {
+      "id": "PAR:BMW",
+      "name": "BMW Group",
+      "typ": "OEM",
+      "land": "DE",
+      "fokus": "Fremderregte Synchronmaschine (EESM Gen5/Gen6), magnetfrei",
+      "sp": [
+        "S05",
+        "S07"
+      ],
+      "sch": [
+        "S05",
+        "S07"
+      ]
+    },
+    {
+      "id": "PAR:BYD",
+      "name": "BYD",
+      "typ": "OEM",
+      "land": "CN",
+      "fokus": "8-in-1 E-Achse, Hairpin-PSM, direkte Ölkühlung, 800 V",
+      "sp": [
+        "S01",
+        "S04",
+        "S07",
+        "S08"
+      ],
+      "sch": [
+        "S01",
+        "S04",
+        "S07",
+        "S08"
+      ]
+    },
+    {
+      "id": "PAR:Lucid",
+      "name": "Lucid Motors",
+      "typ": "OEM",
+      "land": "US",
+      "fokus": "Microjet-Wickelkopf-Ölkühlung, 900 V, hohe Leistungsdichte",
+      "sp": [
+        "S07"
+      ],
+      "sch": [
+        "S07"
+      ]
+    },
+    {
+      "id": "PAR:YASA",
+      "name": "YASA (Mercedes-Benz)",
+      "typ": "OEM/Zulieferer",
+      "land": "UK/DE",
+      "fokus": "Yokeless-and-Segmented-Armature (AFM) Axialflussmaschine",
+      "sp": [
+        "S07"
+      ],
+      "sch": [
+        "S07"
+      ]
+    },
+    {
+      "id": "PAR:Bosch",
+      "name": "Bosch",
+      "typ": "Zulieferer",
+      "land": "DE",
+      "fokus": "E-Achsen, Hairpin-Stator, 800-V-SiC-Inverter",
+      "sp": [
+        "S01",
+        "S02",
+        "S03",
+        "S04"
+      ],
+      "sch": [
+        "S01",
+        "S02",
+        "S03",
+        "S04"
+      ]
+    },
+    {
+      "id": "PAR:ZF",
+      "name": "ZF Friedrichshafen",
+      "typ": "Zulieferer",
+      "land": "DE",
+      "fokus": "I2SM magnetfreie induktive EESM, Planetengetriebe",
+      "sp": [
+        "S05",
+        "S11",
+        "S14",
+        "S29"
+      ],
+      "sch": [
+        "S05",
+        "S11",
+        "S14",
+        "S29"
+      ]
+    },
+    {
+      "id": "PAR:Mahle",
+      "name": "Mahle",
+      "typ": "Zulieferer",
+      "land": "DE",
+      "fokus": "MCT magnetfreie kontaktlose EESM, Öl-Dauerkühlung",
+      "sp": [
+        "S05",
+        "S11"
+      ],
+      "sch": [
+        "S05",
+        "S11"
+      ]
+    },
+    {
+      "id": "PAR:Schaeffler",
+      "name": "Schaeffler / Vitesco",
+      "typ": "Zulieferer",
+      "land": "DE",
+      "fokus": "EMR4 E-Achse, EESM/PSM-Plattform, Wälzlager/Stromisolierung",
+      "sp": [
+        "S05",
+        "S12"
+      ],
+      "sch": [
+        "S05",
+        "S12"
+      ]
+    },
+    {
+      "id": "PAR:Siemens",
+      "name": "Siemens",
+      "typ": "Industrie",
+      "land": "DE",
+      "fokus": "ASM/SynRM IE4/IE5, Umrichter, Simulationssoftware",
+      "sp": [
+        "S01",
+        "S06",
+        "S08",
+        "S09"
+      ],
+      "sch": [
+        "S01",
+        "S06",
+        "S08",
+        "S09"
+      ]
+    },
+    {
+      "id": "PAR:KIT_ETI",
+      "name": "KIT (ETI) / RWTH ISEA",
+      "typ": "Forschungsinstitut",
+      "land": "DE",
+      "fokus": "Hochdrehzahl-E-Maschinen, EESM, Leistungselektronik, Thermik",
+      "sp": [
+        "S11",
+        "S12",
+        "S16"
+      ],
+      "sch": [
+        "S11",
+        "S12",
+        "S16"
+      ]
+    },
+    {
+      "id": "P_id_01dd3b2294",
+      "name": "Ebara Corporation",
+      "kategorie": "Firma / Industrie",
+      "rolle": "Patentinhaber (JP2020005459A)",
+      "ort": "International",
+      "ansprechpartner": "-",
+      "kontakt": "-",
+      "sch": [
+        "S07"
+      ],
+      "name_orig": "株式会社荏原製作所",
+      "sp": [
+        "S07"
+      ]
+    },
+    {
+      "id": "P_id_adc0e8c1be",
+      "name": "Nanjing-Universität für Luft- und Raumfahrt",
+      "kategorie": "Universität",
+      "rolle": "Patentinhaber (CN109831082A)",
+      "ort": "International",
+      "ansprechpartner": "-",
+      "kontakt": "-",
+      "sch": [
+        "S07"
+      ],
+      "name_orig": "南京航空航天大学",
+      "sp": [
+        "S07"
+      ]
+    },
+    {
+      "id": "P_id_37ac3f5320",
+      "name": "Toshiba Infrastructure Systems Corporation",
+      "kategorie": "Firma / Industrie",
+      "rolle": "Patentinhaber (JP7455697B2)",
+      "ort": "International",
+      "ansprechpartner": "-",
+      "kontakt": "-",
+      "sch": [
+        "S07"
+      ],
+      "name_orig": "東芝インフラシステムズ株式会社",
+      "sp": [
+        "S07"
+      ]
+    },
+    {
+      "id": "P_id_302e68cb12",
+      "name": "Denso Corporation",
+      "kategorie": "Firma / Industrie",
+      "rolle": "Patentinhaber (JP2019030206A)",
+      "ort": "International",
+      "ansprechpartner": "-",
+      "kontakt": "-",
+      "sch": [
+        "S01",
+        "S02",
+        "S03",
+        "S04"
+      ],
+      "name_orig": "株式会社デンソー",
+      "sp": [
+        "S01",
+        "S02",
+        "S03",
+        "S04"
+      ]
+    },
+    {
+      "id": "P_id_df62c722f3",
+      "name": "Harbiner Universität für Wissenschaft und Technik",
+      "kategorie": "Universität",
+      "rolle": "Patentinhaber (CN109921531A)",
+      "ort": "International",
+      "ansprechpartner": "-",
+      "kontakt": "-",
+      "sch": [
+        "S07"
+      ],
+      "name_orig": "哈尔滨理工大学",
+      "sp": [
+        "S07"
+      ]
+    },
+    {
+      "id": "P_id_d6a8f7fabc",
+      "name": "Mitsubishi Electric Corporation",
+      "kategorie": "Firma / Industrie",
+      "rolle": "Patentinhaber (CN111149281B)",
+      "ort": "International",
+      "ansprechpartner": "-",
+      "kontakt": "-",
+      "sch": [
+        "S07"
+      ],
+      "name_orig": "三菱电机株式会社",
+      "sp": [
+        "S07"
+      ]
+    },
+    {
+      "id": "P_id_527f3d3a10",
+      "name": "Harbiner Institut für Technologie",
+      "kategorie": "Universität",
+      "rolle": "Patentinhaber (CN106208450A)",
+      "ort": "International",
+      "ansprechpartner": "-",
+      "kontakt": "-",
+      "sch": [
+        "S07"
+      ],
+      "name_orig": "哈尔滨工业大学",
+      "sp": [
+        "S07"
+      ]
+    },
+    {
+      "id": "P_id_77879d7a34",
+      "name": "Forschungszentrum für Elektromechanik und Hydraulik Jincheng Nanjing, China Aviation Industry Group",
+      "kategorie": "Firma / Industrie",
+      "rolle": "Patentinhaber (CN111130241B)",
+      "ort": "International",
+      "ansprechpartner": "-",
+      "kontakt": "-",
+      "sch": [
+        "S01"
+      ],
+      "name_orig": "中国航空工业集团公司金城南京机电液压工程研究中心",
+      "sp": [
+        "S01"
+      ]
+    },
+    {
+      "id": "P_id_2f4daa6540",
+      "name": "Chery Automobile Co., Ltd.",
+      "kategorie": "Firma / Industrie",
+      "rolle": "Patentinhaber (WO2026233017A1)",
+      "ort": "International",
+      "ansprechpartner": "-",
+      "kontakt": "-",
+      "sch": [
+        "S01",
+        "S02",
+        "S12"
+      ],
+      "name_orig": "奇瑞汽车股份有限公司",
+      "sp": [
+        "S01",
+        "S02",
+        "S12"
+      ]
+    },
+    {
+      "id": "P_faraday_future_inc",
+      "name": "Faraday & Future Inc.",
+      "kategorie": "Firma / Industrie",
+      "rolle": "Patentinhaber (US10326326B2)",
+      "ort": "International",
+      "ansprechpartner": "-",
+      "kontakt": "-",
+      "sch": [
+        "S07"
+      ],
+      "sp": [
+        "S07"
+      ]
+    },
+    {
+      "id": "P_id_7bc809fce4",
+      "name": "Tecnomatix Società per Azioni",
+      "kategorie": "Firma / Industrie",
+      "rolle": "Patentinhaber (JP2025500093A)",
+      "ort": "International",
+      "ansprechpartner": "-",
+      "kontakt": "-",
+      "sch": [
+        "S07"
+      ],
+      "name_orig": "テクノマティック・ソシエタ・ペル・アチオニ",
+      "sp": [
+        "S07"
+      ]
+    },
+    {
+      "id": "P_marsilli_s_p_a",
+      "name": "Marsilli S.p.A.",
+      "kategorie": "Firma / Industrie",
+      "rolle": "Patentinhaber (EP4123878A1)",
+      "ort": "International",
+      "ansprechpartner": "-",
+      "kontakt": "-",
+      "sch": [
+        "S07"
+      ],
+      "sp": [
+        "S07"
+      ]
+    },
+    {
+      "id": "P_nidec_psa_emotors",
+      "name": "Nidec Psa Emotors",
+      "kategorie": "Firma / Industrie",
+      "rolle": "Patentinhaber (FR3116963A1)",
+      "ort": "International",
+      "ansprechpartner": "-",
+      "kontakt": "-",
+      "sch": [
+        "S07"
+      ],
+      "sp": [
+        "S07"
+      ]
+    },
+    {
+      "id": "P_general_electric_deutschland_holdi",
+      "name": "General Electric Deutschland Holding GmbH",
+      "kategorie": "Firma / Industrie",
+      "rolle": "Patentinhaber (EP4556229A1)",
+      "ort": "International",
+      "ansprechpartner": "-",
+      "kontakt": "-",
+      "sch": [
+        "S01",
+        "S02",
+        "S11",
+        "S29"
+      ],
+      "sp": [
+        "S01",
+        "S02",
+        "S11",
+        "S29"
+      ]
+    },
+    {
+      "id": "P_schaeffler_technologies_ag_co_kg",
+      "name": "Schaeffler Technologies AG & Co. KG",
+      "kategorie": "Firma / Industrie",
+      "rolle": "Patentinhaber (US20260246320A1)",
+      "ort": "International",
+      "ansprechpartner": "-",
+      "kontakt": "-",
+      "sch": [
+        "S07"
+      ],
+      "sp": [
+        "S07"
+      ]
+    },
+    {
+      "id": "P_id_0380926f60",
+      "name": "Tecnomatix Limited",
+      "kategorie": "Firma / Industrie",
+      "rolle": "Patentinhaber (CN119547312A)",
+      "ort": "International",
+      "ansprechpartner": "-",
+      "kontakt": "-",
+      "sch": [
+        "S01"
+      ],
+      "name_orig": "泰克马奇有限公司",
+      "sp": [
+        "S01"
+      ]
+    },
+    {
+      "id": "P_id_d808832f1f",
+      "name": "Tecnomatix S.p.A.",
+      "kategorie": "Firma / Industrie",
+      "rolle": "Patentinhaber (KR20240166369A)",
+      "ort": "International",
+      "ansprechpartner": "-",
+      "kontakt": "-",
+      "sch": [
+        "S01",
+        "S02",
+        "S04",
+        "S11"
+      ],
+      "name_orig": "테크노마틱 에스.피.에이.",
+      "sp": [
+        "S01",
+        "S02",
+        "S04",
+        "S11"
+      ]
+    },
+    {
+      "id": "P_id_dfad825d7d",
+      "name": "林贵生",
+      "kategorie": "Firma / Industrie",
+      "rolle": "Patentinhaber (CN115912849A)",
+      "ort": "International",
+      "ansprechpartner": "-",
+      "kontakt": "-",
+      "sch": [
+        "S01"
+      ],
+      "sp": [
+        "S01"
+      ]
+    },
+    {
+      "id": "P_id_dcca1e6266",
+      "name": "ZF Friedrichshafen AG",
+      "kategorie": "Firma / Industrie",
+      "rolle": "Patentinhaber (CN118040955A)",
+      "ort": "International",
+      "ansprechpartner": "-",
+      "kontakt": "-",
+      "sch": [
+        "S01"
+      ],
+      "name_orig": "采埃孚股份公司",
+      "sp": [
+        "S01"
+      ]
+    },
+    {
+      "id": "P_tm4",
+      "name": "Dana TM4 Inc.",
+      "kategorie": "Firma / Industrie",
+      "rolle": "Patentinhaber (CN117097082A)",
+      "ort": "International",
+      "ansprechpartner": "-",
+      "kontakt": "-",
+      "sch": [
+        "S01"
+      ],
+      "name_orig": "德纳Tm4股份有限公司",
+      "sp": [
+        "S01"
+      ]
+    },
+    {
+      "id": "P_astron_systems_ltd",
+      "name": "Astron Systems Ltd",
+      "kategorie": "Firma / Industrie",
+      "rolle": "Patentinhaber (WO2026132082A1)",
+      "ort": "International",
+      "ansprechpartner": "-",
+      "kontakt": "-",
+      "sch": [
+        "S01"
+      ],
+      "sp": [
+        "S01"
+      ]
+    },
+    {
+      "id": "P_id_a2c1ce9344",
+      "name": "Shanghai WeiHui Motor Co., Ltd.",
+      "kategorie": "Firma / Industrie",
+      "rolle": "Patentinhaber (CN213783162U)",
+      "ort": "International",
+      "ansprechpartner": "-",
+      "kontakt": "-",
+      "sch": [
+        "S07"
+      ],
+      "name_orig": "上海微慧电机有限公司",
+      "sp": [
+        "S07"
+      ]
+    },
+    {
+      "id": "P_id_03a2dbbf51",
+      "name": "Beijing Shuguang Aviation Electrical Co., Ltd.",
+      "kategorie": "Firma / Industrie",
+      "rolle": "Patentinhaber (CN117060620A)",
+      "ort": "International",
+      "ansprechpartner": "-",
+      "kontakt": "-",
+      "sch": [
+        "S07"
+      ],
+      "name_orig": "北京曙光航空电气有限责任公司",
+      "sp": [
+        "S07"
+      ]
+    },
+    {
+      "id": "P_id_3c242afc0d",
+      "name": "Nanjing University of Science and Technology",
+      "kategorie": "Universität",
+      "rolle": "Patentinhaber (CN212343460U)",
+      "ort": "International",
+      "ansprechpartner": "-",
+      "kontakt": "-",
+      "sch": [
+        "S07"
+      ],
+      "name_orig": "南京理工大学",
+      "sp": [
+        "S07"
+      ]
+    },
+    {
+      "id": "P_id_f8a0764110",
+      "name": "Candela (Shenzhen) Technology Innovation Co., Ltd.",
+      "kategorie": "Firma / Industrie",
+      "rolle": "Patentinhaber (CN209026107U)",
+      "ort": "International",
+      "ansprechpartner": "-",
+      "kontakt": "-",
+      "sch": [
+        "S07"
+      ],
+      "name_orig": "坎德拉（深圳）科技创新有限公司",
+      "sp": [
+        "S07"
+      ]
+    },
+    {
+      "id": "P_id_f550efa467",
+      "name": "CRRC Zhuzhou Motor Co., Ltd.",
+      "kategorie": "Firma / Industrie",
+      "rolle": "Patentinhaber (CN122544022A)",
+      "ort": "International",
+      "ansprechpartner": "-",
+      "kontakt": "-",
+      "sch": [
+        "S07"
+      ],
+      "name_orig": "中车株洲电机有限公司",
+      "sp": [
+        "S07"
+      ]
+    },
+    {
+      "id": "P_id_e2d4bbd8a7",
+      "name": "Zhuhai Gree Electric Appliances Co., Ltd.",
+      "kategorie": "Firma / Industrie",
+      "rolle": "Patentinhaber (CN112701820B)",
+      "ort": "International",
+      "ansprechpartner": "-",
+      "kontakt": "-",
+      "sch": [
+        "S07"
+      ],
+      "name_orig": "珠海格力电器股份有限公司",
+      "sp": [
+        "S07"
+      ]
+    },
+    {
+      "id": "P_borgwarner_inc",
+      "name": "BorgWarner Inc.",
+      "kategorie": "Firma / Industrie",
+      "rolle": "Patentinhaber (EP3469695A1)",
+      "ort": "International",
+      "ansprechpartner": "-",
+      "kontakt": "-",
+      "sch": [
+        "S07"
+      ],
+      "sp": [
+        "S07"
+      ]
+    },
+    {
+      "id": "P_id_5bb727bc0e",
+      "name": "Beijing Institute of Power Machinery",
+      "kategorie": "Forschungsinstitut",
+      "rolle": "Patentinhaber (CN106253619A)",
+      "ort": "International",
+      "ansprechpartner": "-",
+      "kontakt": "-",
+      "sch": [
+        "S01"
+      ],
+      "name_orig": "北京动力机械研究所",
+      "sp": [
+        "S01"
+      ]
+    },
+    {
+      "id": "P_cummins_inc",
+      "name": "Cummins Inc.",
+      "kategorie": "Firma / Industrie",
+      "rolle": "Patentinhaber (US12160159B2)",
+      "ort": "International",
+      "ansprechpartner": "-",
+      "kontakt": "-",
+      "sch": [
+        "S07"
+      ],
+      "sp": [
+        "S07"
+      ]
+    },
+    {
+      "id": "P_general_electric_company",
+      "name": "General Electric Company",
+      "kategorie": "Firma / Industrie",
+      "rolle": "Patentinhaber (EP4625807A1)",
+      "ort": "International",
+      "ansprechpartner": "-",
+      "kontakt": "-",
+      "sch": [
+        "S07"
+      ],
+      "sp": [
+        "S07"
+      ]
+    },
+    {
+      "id": "P_gkn",
+      "name": "GKN Automotive Limited",
+      "kategorie": "Firma / Industrie",
+      "rolle": "Patentinhaber (CN120033879A)",
+      "ort": "International",
+      "ansprechpartner": "-",
+      "kontakt": "-",
+      "sch": [
+        "S07"
+      ],
+      "name_orig": "Gkn汽车有限公司",
+      "sp": [
+        "S07"
+      ]
+    },
+    {
+      "id": "P_ford_global_technologies_llc",
+      "name": "Ford Global Technologies, Llc",
+      "kategorie": "Firma / Industrie",
+      "rolle": "Patentinhaber (US20250266725A1)",
+      "ort": "International",
+      "ansprechpartner": "-",
+      "kontakt": "-",
+      "sch": [
+        "S07"
+      ],
+      "sp": [
+        "S07"
+      ]
+    },
+    {
+      "id": "P_id_d152b4fcaf",
+      "name": "Magna International Inc.",
+      "kategorie": "Firma / Industrie",
+      "rolle": "Patentinhaber (CN117730473A)",
+      "ort": "International",
+      "ansprechpartner": "-",
+      "kontakt": "-",
+      "sch": [
+        "S07"
+      ],
+      "name_orig": "麦格纳国际公司",
+      "sp": [
+        "S07"
+      ]
+    },
+    {
+      "id": "P_hyundai_mobis_co_ltd",
+      "name": "Hyundai Mobis Co., Ltd.",
+      "kategorie": "Firma / Industrie",
+      "rolle": "Patentinhaber (EP4521612A1)",
+      "ort": "International",
+      "ansprechpartner": "-",
+      "kontakt": "-",
+      "sch": [
+        "S01"
+      ],
+      "sp": [
+        "S01"
+      ]
+    },
+    {
+      "id": "P_id_5f68eeed72",
+      "name": "BMW Aktiengesellschaft",
+      "kategorie": "Firma / Industrie",
+      "rolle": "Patentinhaber (CN123125768A)",
+      "ort": "International",
+      "ansprechpartner": "-",
+      "kontakt": "-",
+      "sch": [
+        "S01"
+      ],
+      "name_orig": "宝马股份公司",
+      "sp": [
+        "S01"
+      ]
+    },
+    {
+      "id": "P_hamilton_sundstrand_corporation",
+      "name": "Hamilton Sundstrand Corporation",
+      "kategorie": "Firma / Industrie",
+      "rolle": "Patentinhaber (EP4472033A1)",
+      "ort": "International",
+      "ansprechpartner": "-",
+      "kontakt": "-",
+      "sch": [
+        "S01"
+      ],
+      "sp": [
+        "S01"
+      ]
+    },
+    {
+      "id": "P_id_a4ce241e61",
+      "name": "Halla E-Drive Co., Ltd.",
+      "kategorie": "Firma / Industrie",
+      "rolle": "Patentinhaber (CN114175470A)",
+      "ort": "International",
+      "ansprechpartner": "-",
+      "kontakt": "-",
+      "sch": [
+        "S01"
+      ],
+      "name_orig": "汉拿电驱动股份有限公司",
+      "sp": [
+        "S01"
+      ]
+    },
+    {
+      "id": "P_id_87d9744886",
+      "name": "Marelli (China) Co., Ltd.",
+      "kategorie": "Firma / Industrie",
+      "rolle": "Patentinhaber (CN220732469U)",
+      "ort": "International",
+      "ansprechpartner": "-",
+      "kontakt": "-",
+      "sch": [
+        "S01"
+      ],
+      "name_orig": "马瑞利（中国）有限公司",
+      "sp": [
+        "S01"
+      ]
+    },
+    {
+      "id": "P_id_19cadd2769",
+      "name": "SBE Group Co., Ltd.",
+      "kategorie": "Firma / Industrie",
+      "rolle": "Patentinhaber (CN109952693A)",
+      "ort": "International",
+      "ansprechpartner": "-",
+      "kontakt": "-",
+      "sch": [
+        "S01",
+        "S02",
+        "S04",
+        "S11"
+      ],
+      "name_orig": "世倍特集团有限责任公司",
+      "sp": [
+        "S01",
+        "S02",
+        "S04",
+        "S11"
+      ]
+    },
+    {
+      "id": "P_id_4775f9f1e8",
+      "name": "General Motors Global Technology Operations LLC",
+      "kategorie": "Firma / Industrie",
+      "rolle": "Patentinhaber (CN112510865B)",
+      "ort": "International",
+      "ansprechpartner": "-",
+      "kontakt": "-",
+      "sch": [
+        "S07"
+      ],
+      "name_orig": "通用汽车环球科技运作有限责任公司",
+      "sp": [
+        "S07"
+      ]
+    },
+    {
+      "id": "P_id_3ba19ce8b4",
+      "name": "Ingersoll-Rand Industrial U.S. Inc.",
+      "kategorie": "Firma / Industrie",
+      "rolle": "Patentinhaber (CN120566780A)",
+      "ort": "International",
+      "ansprechpartner": "-",
+      "kontakt": "-",
+      "sch": [
+        "S01",
+        "S02",
+        "S04",
+        "S11"
+      ],
+      "name_orig": "英格索兰工业美国公司",
+      "sp": [
+        "S01",
+        "S02",
+        "S04",
+        "S11"
+      ]
+    },
+    {
+      "id": "P_id_d510da7945",
+      "name": "Hitachi Johnson Controls Automotive Systems Co., Ltd.",
+      "kategorie": "Firma / Industrie",
+      "rolle": "Patentinhaber (KR20200003140A)",
+      "ort": "International",
+      "ansprechpartner": "-",
+      "kontakt": "-",
+      "sch": [
+        "S07"
+      ],
+      "name_orig": "히타치 존슨 컨트롤즈 쿠쵸 가부시키가이샤",
+      "sp": [
+        "S07"
+      ]
+    },
+    {
+      "id": "P_id_d32719f26f",
+      "name": "Nidec Corporation",
+      "kategorie": "Firma / Industrie",
+      "rolle": "Patentinhaber (CN110808698A)",
+      "ort": "International",
+      "ansprechpartner": "-",
+      "kontakt": "-",
+      "sch": [
+        "S01",
+        "S02",
+        "S03",
+        "S04"
+      ],
+      "name_orig": "日本电产株式会社",
+      "sp": [
+        "S01",
+        "S02",
+        "S03",
+        "S04"
+      ]
+    },
+    {
+      "id": "P_id_bf645cd57e",
+      "name": "Hanon Systems Co., Ltd.",
+      "kategorie": "Firma / Industrie",
+      "rolle": "Patentinhaber (KR20180118372A)",
+      "ort": "International",
+      "ansprechpartner": "-",
+      "kontakt": "-",
+      "sch": [
+        "S07"
+      ],
+      "name_orig": "한온시스템 주식회사",
+      "sp": [
+        "S07"
+      ]
+    },
+    {
+      "id": "P_id_582e952ab2",
+      "name": "Mitsubishi Heavy Industries Engine & Turbocharger Co., Ltd.",
+      "kategorie": "Firma / Industrie",
+      "rolle": "Patentinhaber (CN111279588A)",
+      "ort": "International",
+      "ansprechpartner": "-",
+      "kontakt": "-",
+      "sch": [
+        "S07"
+      ],
+      "name_orig": "三菱重工发动机和增压器株式会社",
+      "sp": [
+        "S07"
+      ]
+    },
+    {
+      "id": "P_id_6918dc75aa",
+      "name": "Milwaukee Electric Tool Corporation",
+      "kategorie": "Firma / Industrie",
+      "rolle": "Patentinhaber (CN114731074A)",
+      "ort": "International",
+      "ansprechpartner": "-",
+      "kontakt": "-",
+      "sch": [
+        "S07"
+      ],
+      "name_orig": "米沃奇电动工具公司",
+      "sp": [
+        "S07"
+      ]
+    },
+    {
+      "id": "P_id_dd633a34db",
+      "name": "Lanhai Intelligent Technology Co., Ltd.",
+      "kategorie": "Firma / Industrie",
+      "rolle": "Patentinhaber (CN109921695A)",
+      "ort": "International",
+      "ansprechpartner": "-",
+      "kontakt": "-",
+      "sch": [
+        "S01",
+        "S02",
+        "S05",
+        "S15"
+      ],
+      "name_orig": "蓝海智能科技有限公司",
+      "sp": [
+        "S01",
+        "S02",
+        "S05",
+        "S15"
+      ]
+    },
+    {
+      "id": "P_id_ebf2d5b512",
+      "name": "Robert Bosch GmbH",
+      "kategorie": "Firma / Industrie",
+      "rolle": "Patentinhaber (CN110808697A)",
+      "ort": "International",
+      "ansprechpartner": "-",
+      "kontakt": "-",
+      "sch": [
+        "S01"
+      ],
+      "name_orig": "罗伯特·博世有限公司",
+      "sp": [
+        "S01"
+      ]
+    },
+    {
+      "id": "P_id_c603bb91fe",
+      "name": "Shandong Tanjun Oling Automobile Manufacturing Co., Ltd.",
+      "kategorie": "Firma / Industrie",
+      "rolle": "Patentinhaber (CN110957832A)",
+      "ort": "International",
+      "ansprechpartner": "-",
+      "kontakt": "-",
+      "sch": [
+        "S01",
+        "S02",
+        "S04",
+        "S05"
+      ],
+      "name_orig": "山东唐骏欧铃汽车制造有限公司",
+      "sp": [
+        "S01",
+        "S02",
+        "S04",
+        "S05"
+      ]
+    },
+    {
+      "id": "P_id_c60d51dc48",
+      "name": "Hitachi Johnson Controls Air Conditioning Co., Ltd.",
+      "kategorie": "Firma / Industrie",
+      "rolle": "Patentinhaber (JP7126551B2)",
+      "ort": "International",
+      "ansprechpartner": "-",
+      "kontakt": "-",
+      "sch": [
+        "S01",
+        "S02",
+        "S04",
+        "S05"
+      ],
+      "name_orig": "日立ジョンソンコントロールズ空調株式会社",
+      "sp": [
+        "S01",
+        "S02",
+        "S04",
+        "S05"
+      ]
+    },
+    {
+      "id": "P_id_e3f11b3f04",
+      "name": "Universität Gent",
+      "kategorie": "Universität",
+      "rolle": "Patentinhaber (CN109478808B)",
+      "ort": "International",
+      "ansprechpartner": "-",
+      "kontakt": "-",
+      "sch": [
+        "S07"
+      ],
+      "name_orig": "根特大学",
+      "sp": [
+        "S07"
+      ]
+    },
+    {
+      "id": "P_magnax_bv",
+      "name": "Magnax Bv",
+      "kategorie": "Firma / Industrie",
+      "rolle": "Patentinhaber (EP4311078B1)",
+      "ort": "International",
+      "ansprechpartner": "-",
+      "kontakt": "-",
+      "sch": [
+        "S07"
+      ],
+      "sp": [
+        "S07"
+      ]
+    },
+    {
+      "id": "P_id_7eb86caeeb",
+      "name": "Huazhong-Universität für Wissenschaft und Technik",
+      "kategorie": "Universität",
+      "rolle": "Patentinhaber (CN111864966B)",
+      "ort": "International",
+      "ansprechpartner": "-",
+      "kontakt": "-",
+      "sch": [
+        "S07"
+      ],
+      "name_orig": "华中科技大学",
+      "sp": [
+        "S07"
+      ]
+    },
+    {
+      "id": "P_yasa_limited",
+      "name": "Yasa Limited",
+      "kategorie": "Firma / Industrie",
+      "rolle": "Patentinhaber (US12062957B2)",
+      "ort": "International",
+      "ansprechpartner": "-",
+      "kontakt": "-",
+      "sch": [
+        "S07"
+      ],
+      "sp": [
+        "S07"
+      ]
+    },
+    {
+      "id": "P_id_21731bc3f8",
+      "name": "Shandong-Universität",
+      "kategorie": "Universität",
+      "rolle": "Patentinhaber (CN113300515B)",
+      "ort": "International",
+      "ansprechpartner": "-",
+      "kontakt": "-",
+      "sch": [
+        "S07"
+      ],
+      "name_orig": "山东大学",
+      "sp": [
+        "S07"
+      ]
+    },
+    {
+      "id": "P_id_396760e2fe",
+      "name": "Anhui-Universität",
+      "kategorie": "Universität",
+      "rolle": "Patentinhaber (CN118611310A)",
+      "ort": "International",
+      "ansprechpartner": "-",
+      "kontakt": "-",
+      "sch": [
+        "S07"
+      ],
+      "name_orig": "安徽大学",
+      "sp": [
+        "S07"
+      ]
+    },
+    {
+      "id": "P_evolito_ltd",
+      "name": "Evolito Ltd",
+      "kategorie": "Firma / Industrie",
+      "rolle": "Patentinhaber (EP4701047A1)",
+      "ort": "International",
+      "ansprechpartner": "-",
+      "kontakt": "-",
+      "sch": [
+        "S01"
+      ],
+      "sp": [
+        "S01"
+      ]
+    },
+    {
+      "id": "P_id_7482c80581",
+      "name": "Masakazu Tanaka",
+      "kategorie": "Firma / Industrie",
+      "rolle": "Patentinhaber (JP2019187058A)",
+      "ort": "International",
+      "ansprechpartner": "-",
+      "kontakt": "-",
+      "sch": [
+        "S07"
+      ],
+      "name_orig": "田中 正一",
+      "sp": [
+        "S07"
+      ]
+    },
+    {
+      "id": "P_romax_technology_limited",
+      "name": "Romax Technology Limited",
+      "kategorie": "Firma / Industrie",
+      "rolle": "Patentinhaber (EP3468006B1)",
+      "ort": "International",
+      "ansprechpartner": "-",
+      "kontakt": "-",
+      "sch": [
+        "S07"
+      ],
+      "sp": [
+        "S07"
+      ]
+    },
+    {
+      "id": "P_id_c62d5f2e63",
+      "name": "Zhejiang Haichuan Electrical Technology Co., Ltd.",
+      "kategorie": "Firma / Industrie",
+      "rolle": "Patentinhaber (CN117335594A)",
+      "ort": "International",
+      "ansprechpartner": "-",
+      "kontakt": "-",
+      "sch": [
+        "S07"
+      ],
+      "name_orig": "浙江海川电气科技有限公司",
+      "sp": [
+        "S07"
+      ]
+    },
+    {
+      "id": "P_id_af634c72fd",
+      "name": "조희덕",
+      "kategorie": "Firma / Industrie",
+      "rolle": "Patentinhaber (KR102330979B1)",
+      "ort": "International",
+      "ansprechpartner": "-",
+      "kontakt": "-",
+      "sch": [
+        "S01",
+        "S02",
+        "S08"
+      ],
+      "sp": [
+        "S01",
+        "S02",
+        "S08"
+      ]
+    },
+    {
+      "id": "P_kamil_podhola",
+      "name": "Kamil Podhola",
+      "kategorie": "Firma / Industrie",
+      "rolle": "Patentinhaber (US12620845B2)",
+      "ort": "International",
+      "ansprechpartner": "-",
+      "kontakt": "-",
+      "sch": [
+        "S01",
+        "S02",
+        "S08"
+      ],
+      "sp": [
+        "S01",
+        "S02",
+        "S08"
+      ]
+    },
+    {
+      "id": "P_resmed_pty_ltd",
+      "name": "ResMed Pty Ltd",
+      "kategorie": "Firma / Industrie",
+      "rolle": "Patentinhaber (AU2023203532B2)",
+      "ort": "International",
+      "ansprechpartner": "-",
+      "kontakt": "-",
+      "sch": [
+        "S07"
+      ],
+      "sp": [
+        "S07"
+      ]
+    },
+    {
+      "id": "P_bao_tran",
+      "name": "Bao Tran",
+      "kategorie": "Firma / Industrie",
+      "rolle": "Patentinhaber (US12307587B2)",
+      "ort": "International",
+      "ansprechpartner": "-",
+      "kontakt": "-",
+      "sch": [
+        "S07"
+      ],
+      "sp": [
+        "S07"
+      ]
+    },
+    {
+      "id": "P_id_0882ed279d",
+      "name": "Amtron Systems GmbH",
+      "kategorie": "Firma / Industrie",
+      "rolle": "Patentinhaber (CN109923264B)",
+      "ort": "International",
+      "ansprechpartner": "-",
+      "kontakt": "-",
+      "sch": [
+        "S07"
+      ],
+      "name_orig": "爱马特伦系统有限责任公司",
+      "sp": [
+        "S07"
+      ]
+    },
+    {
+      "id": "P_eric_stephen_rees_bullock",
+      "name": "Eric Stephen Rees Bullock",
+      "kategorie": "Firma / Industrie",
+      "rolle": "Patentinhaber (US20260081635A1)",
+      "ort": "International",
+      "ansprechpartner": "-",
+      "kontakt": "-",
+      "sch": [
+        "S07"
+      ],
+      "sp": [
+        "S07"
+      ]
+    },
+    {
+      "id": "P_biotix_inc",
+      "name": "Biotix, Inc.",
+      "kategorie": "Firma / Industrie",
+      "rolle": "Patentinhaber (US11865545B2)",
+      "ort": "International",
+      "ansprechpartner": "-",
+      "kontakt": "-",
+      "sch": [
+        "S01",
+        "S02",
+        "S08",
+        "S27"
+      ],
+      "sp": [
+        "S01",
+        "S02",
+        "S08",
+        "S27"
+      ]
+    },
+    {
+      "id": "P_level_42_ai",
+      "name": "Level 42 Ai",
+      "kategorie": "Firma / Industrie",
+      "rolle": "Patentinhaber (US20260156394A1)",
+      "ort": "International",
+      "ansprechpartner": "-",
+      "kontakt": "-",
+      "sch": [
+        "S01",
+        "S02",
+        "S08",
+        "S10"
+      ],
+      "sp": [
+        "S01",
+        "S02",
+        "S08",
+        "S10"
+      ]
+    },
+    {
+      "id": "P_monolithic_3d_inc",
+      "name": "Monolithic 3D Inc.",
+      "kategorie": "Firma / Industrie",
+      "rolle": "Patentinhaber (US10991675B2)",
+      "ort": "International",
+      "ansprechpartner": "-",
+      "kontakt": "-",
+      "sch": [
+        "S01",
+        "S02",
+        "S14",
+        "S27"
+      ],
+      "sp": [
+        "S01",
+        "S02",
+        "S14",
+        "S27"
+      ]
+    },
+    {
+      "id": "P_vacuumschmelze_gmbh_co_kg",
+      "name": "Vacuumschmelze Gmbh & Co. Kg",
+      "kategorie": "Firma / Industrie",
+      "rolle": "Patentinhaber (US20210091611A1)",
+      "ort": "International",
+      "ansprechpartner": "-",
+      "kontakt": "-",
+      "sch": [
+        "S07"
+      ],
+      "sp": [
+        "S07"
+      ]
+    },
+    {
+      "id": "P_id_86506f9757",
+      "name": "Moore und Bender KGaA",
+      "kategorie": "Firma / Industrie",
+      "rolle": "Patentinhaber (KR20190120707A)",
+      "ort": "International",
+      "ansprechpartner": "-",
+      "kontakt": "-",
+      "sch": [
+        "S07"
+      ],
+      "name_orig": "무어 운트 벤더 카게",
+      "sp": [
+        "S07"
+      ]
+    },
+    {
+      "id": "P_turkiye_nin_otomobili_girisim_grub",
+      "name": "Turkiye'nin Otomobili Girisim Grubu Sanayi Ve Ticaret Anonim Sirketi",
+      "kategorie": "Firma / Industrie",
+      "rolle": "Patentinhaber (EP4833793A1)",
+      "ort": "International",
+      "ansprechpartner": "-",
+      "kontakt": "-",
+      "sch": [
+        "S07"
+      ],
+      "sp": [
+        "S07"
+      ]
+    },
+    {
+      "id": "P_id_7c6f109fda",
+      "name": "Elektrotechnisches Institut der Chinesischen Akademie der Wissenschaften",
+      "kategorie": "Forschungsinstitut",
+      "rolle": "Patentinhaber (CN119362817A)",
+      "ort": "International",
+      "ansprechpartner": "-",
+      "kontakt": "-",
+      "sch": [
+        "S07"
+      ],
+      "name_orig": "中国科学院电工研究所",
+      "sp": [
+        "S07"
+      ]
+    },
+    {
+      "id": "P_id_7df2efe75f",
+      "name": "VDM Westfalen Stahl GmbH",
+      "kategorie": "Firma / Industrie",
+      "rolle": "Patentinhaber (TW202244945A)",
+      "ort": "International",
+      "ansprechpartner": "-",
+      "kontakt": "-",
+      "sch": [
+        "S07"
+      ],
+      "name_orig": "德商維克德威斯特法蘭鋼鐵有限公司",
+      "sp": [
+        "S07"
+      ]
+    },
+    {
+      "id": "P_bayerische_motoren_werke_aktienges",
+      "name": "Bayerische Motoren Werke Aktiengesellschaft",
+      "kategorie": "Firma / Industrie",
+      "rolle": "Patentinhaber (US20260361155A1)",
+      "ort": "International",
+      "ansprechpartner": "-",
+      "kontakt": "-",
+      "sch": [
+        "S07"
+      ],
+      "sp": [
+        "S07"
+      ]
+    },
+    {
+      "id": "P_maxxwell_motors_inc",
+      "name": "Maxxwell Motors, Inc.",
+      "kategorie": "Firma / Industrie",
+      "rolle": "Patentinhaber (US10951103B1)",
+      "ort": "International",
+      "ansprechpartner": "-",
+      "kontakt": "-",
+      "sch": [
+        "S01"
+      ],
+      "sp": [
+        "S01"
+      ]
+    },
+    {
+      "id": "P_kollmorgen_corporation",
+      "name": "Kollmorgen Corporation",
+      "kategorie": "Firma / Industrie",
+      "rolle": "Patentinhaber (US20260128624A1)",
+      "ort": "International",
+      "ansprechpartner": "-",
+      "kontakt": "-",
+      "sch": [
+        "S01",
+        "S02",
+        "S09",
+        "S22"
+      ],
+      "sp": [
+        "S01",
+        "S02",
+        "S09",
+        "S22"
+      ]
+    },
+    {
+      "id": "P_siemens_aktiengesellschaft",
+      "name": "Siemens Aktiengesellschaft",
+      "kategorie": "Firma / Industrie",
+      "rolle": "Patentinhaber (EP4531242A1)",
+      "ort": "International",
+      "ansprechpartner": "-",
+      "kontakt": "-",
+      "sch": [
+        "S01",
+        "S02",
+        "S09",
+        "S27"
+      ],
+      "sp": [
+        "S01",
+        "S02",
+        "S09",
+        "S27"
+      ]
+    },
+    {
+      "id": "P_id_e087275f49",
+      "name": "CRRC Yongji Electric Co., Ltd.",
+      "kategorie": "Firma / Industrie",
+      "rolle": "Patentinhaber (CN117294047A)",
+      "ort": "International",
+      "ansprechpartner": "-",
+      "kontakt": "-",
+      "sch": [
+        "S01"
+      ],
+      "name_orig": "中车永济电机有限公司",
+      "sp": [
+        "S01"
+      ]
+    },
+    {
+      "id": "P_id_96c2c42938",
+      "name": "Archer Aviation",
+      "kategorie": "Firma / Industrie",
+      "rolle": "Patentinhaber (CN121485334B)",
+      "ort": "International",
+      "ansprechpartner": "-",
+      "kontakt": "-",
+      "sch": [
+        "S01"
+      ],
+      "name_orig": "阿切尔航空公司",
+      "sp": [
+        "S01"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,31 @@
+{
+  "name": "Elektrische Maschinen & E-Antriebe",
+  "thema": "E-Maschinen-Topologien (PSM, IPM, SynRM, PMa-SynRM, ASM, AFM, EESM, Außen-/Innenläufer), Werkstoffe, Magnete, Entmagnetisierung, Kühlung, 800-V-Inverter, Patente, arXiv & Normen",
+  "zwecke": [
+    "Topologie- & Parameter-Auslegung für das EMA-Tool",
+    "Innovations-, Leichtbau- & Magnetfrei-Weißraumfindung",
+    "Werkstoff-, Entmagnetisierungs- & Normen-Vorprüfung",
+    "FTO- & Patent-Vorprüfung (Indiz, keine Rechtsberatung)"
+  ],
+  "sprachen": [
+    "de",
+    "en",
+    "zh",
+    "ja",
+    "ko",
+    "fr"
+  ],
+  "standort": "",
+  "foerderaufruf": "",
+  "quellen": [
+    "wissen",
+    "patente",
+    "arxiv",
+    "gesetze",
+    "standards",
+    "oss"
+  ],
+  "modell_recherche": "muse-glimmer-1.5:ctx100k",
+  "modell_synthese": "muse-glimmer-1.5:ctx100k",
+  "port": 8767
+}

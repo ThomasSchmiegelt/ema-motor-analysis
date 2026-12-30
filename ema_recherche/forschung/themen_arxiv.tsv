@@ -1,0 +1,49 @@
+# nr	suchquery	n	wozu
+A01	("IPMSM" OR "interior permanent magnet") AND ("demagnetization" OR "flux barrier") AND ("high speed" OR "traction")	5	S01/S08: IPM-Flussbarrieren, Entmagnetisierung und Hochdrehzahl-Auslegung.
+A02	("SynRM" OR "synchronous reluctance" OR "PMa-SynRM") AND ("ferrite" OR "magnetless") AND "traction"	5	S02: SynRM & Ferrit-PMa-SynRM für Traktionsantriebe.
+A03	("axial flux" AND "motor") AND ("cooling" OR "torque density" OR "YASA")	5	S04: Axialflussmaschinen (AFM), Thermik und Drehmomentdichte.
+A04	("EESM" OR "wound rotor synchronous motor" OR "WFSM") AND ("brushless" OR "inductive" OR "traction")	5	S05: Fremderregte Synchronmaschinen (EESM), bürstenlose Erregung.
+A05	("hairpin winding" OR "flat wire") AND ("AC loss" OR "oil spray" OR "end winding")	5	S10/S11: Hairpin-AC-Verluste und direkte Spritzölkühlung.
+A06	("electric machine" OR "PMSM") AND ("surrogate" OR "neural network" OR "multi-objective") AND "optimization"	5	S16: ML-Surrogate und Mehrziel-Optimierung für E-Maschinen.
+A07	("magnet pocket" OR "flux barrier" OR "rotor bridge") AND ("fillet" OR "stress" OR "IPMSM") AND ("optimization" OR "high-speed")	5	S17/S01: Magnettaschen-Geometrie, Kerbradius, Stegspannung & Flussbarrieren-Optimierung.
+A08	("slot opening" OR "stator slot" OR "tooth tip") AND ("hairpin" OR "cogging torque" OR "AC loss")	5	S17/S10: Statornut-Design, Nutschlitzöffnung, Zahnkopf-Sättigung & Rastmoment.
+A09	("electrical steel" OR "silicon steel") AND ("core loss" OR "punching" OR "cutting")	5	S17/S09: Elektroblech-Schnittkantenschädigung, Stanzen vs. Laser, Backlack & Paketierung.
+A10	("oil cooling" OR "spray cooling") AND ("electric motor" OR "winding" OR "stator")	5	S11: Wickelkopf- & Stator-Spritzölkühlung, Wärmeübergangskoeffizienten & CFD/LBM.
+A11	("rotor cooling" OR "hollow shaft cooling" OR "Taylor-Couette" OR "windage loss") AND ("PMSM" OR "high-speed" OR "electric motor")	5	S11: Rotor-Innenkühlung, Hohlwelle, Luftspalt-Taylor-Couette & Planschverluste.
+A12	("subdomain model" OR "analytical model" OR "magnetic equivalent circuit") AND ("PMSM" OR "IPMSM" OR "electric machine")	5	S18: Analytische Feld-, Subdomain- und MEC-Berechnungsverfahren für E-Maschinen.
+A13	("iron loss" OR "eddy current loss" OR "Bertotti") AND ("PMSM" OR "electric machine" OR "motor")	5	S18: Eisen-, Wirbelstrom-, PWM- und Hairpin-AC-Verlustmodelle.
+A14	("lumped parameter thermal network" OR "LPTN") AND ("PMSM" OR "electric motor") AND ("oil cooling" OR "magnet temperature")	5	S18/S11: Thermische Knotennetzwerke (LPTN), Kalibrierung & Magnettemperatur-Vorhersage.
+A15	(winding OR hairpin) AND (spray OR jet OR oil) AND cooling	5	S11: Wickelkopf-Spritzöl-, Tropf- & Ringdüsenkühlung (A-/B-Seite, Wärmeübergang h & Tropfenverteilung).
+A16	("in-slot" OR "direct slot cooling" OR "hollow conductor" OR "slot cooling") AND ("electric motor" OR "PMSM" OR "stator")	5	S11: Direkte Stator-Nutkühlung, In-Slot-Ölkanäle, Nutkeil-Kanäle & hohle Hairpin-Leiter.
+A17	(stator OR jacket) AND cooling AND (PMSM OR motor)	5	S11: Ölkanäle im Statorblechpaket (Joch/Rücken), Spaltrohr/Sleeve, Immersion & Gehäuse-Kühlmantel.
+A18	("magnet temperature" OR "rotor cooling" OR "shaft cooling" OR "oil cooling") AND ("permanent magnet" OR "IPMSM" OR "PMSM")	5	S11: Magnet- & Rotorkühlung (Hohlwelle, Öl-Lanze, Radialbohrungen & Sub-Magnet-Kühlkanäle).
+A19	("potting" OR "heat pipe" OR "phase change" OR "two-phase" OR "evaporative") AND ("electric motor" OR "winding" OR "stator")	5	S11: Wärmeleitverguss (Potting), Heat-Pipes, Phasenwechselmaterial (PCM) & Zweiphasen-Verdampfungskühlung.
+A20	("dielectric" OR "ATF" OR "transmission fluid" OR "churning loss" OR "viscosity") AND ("electric motor" OR "cooling" OR "gearbox")	5	S11: Dielektrische Kühlöle (ATF/PAO/Ester), Viskosität, Kaltstart, Planschverluste & Materialverträglichkeit.
+A21	(thermal management) AND (traction OR inverter OR gearbox) AND motor	5	S11/S14: Integriertes E-Achsen-Thermomanagement (gemeinsamer Motor-Getriebe-Ölkreis, SiC-Inverter & Wärmepumpe).
+A22	("heat transfer coefficient" OR "Nusselt") AND ("electric motor" OR "winding" OR "stator")	5	S11/S18: Analytische Berechnung von Wärmeübergängen (h, Nusselt), Kontaktwiderständen & LPTN-Parametrierung.
+A23	("flow rate" OR "pressure drop" OR "pumping power") AND ("cooling" OR "oil" OR "water jacket") AND ("electric motor" OR "stator")	5	S11/S18: Volumenströme, Druckverlust (Darcy-Weisbach), Pumpenleistung & Kanaloptimierung in E-Maschinen.
+A24	("benchmark" OR "comparison" OR "review") AND ("cooling" OR "thermal management") AND ("traction motor" OR "electric vehicle" OR "PMSM")	5	S11: Systematischer Vergleich & Wettbewerber-Benchmark von Serien-E-Motor-Kühlkonzepten (Tesla, Lucid, Porsche, BMW, Audi).
+A25	("thermal conductivity" OR "anisotropic" OR "lamination" OR "contact resistance") AND ("stator" OR "winding" OR "slot") AND ("motor")	5	S11/S18: Analytische Wärmeleit-Parameter (anisotropes Blechpaket, Nut-Ersatzleitfähigkeit, Pressfugen-Kontaktwiderstand).
+A26	("electric vehicle" OR "traction motor") AND ("Tesla" OR "Porsche" OR "BMW" OR "Lucid" OR "Prius" OR "benchmark")	5	S07: Serien-Benchmarks & OEM-Konzepte (Vergleich realer Traktionsantriebe, Leistungsdichten & Bauarten).
+A27	("NVH" OR "acoustic noise" OR "cogging torque" OR "torque ripple") AND ("PMSM" OR "IPMSM") AND ("skew" OR "MTPA")	5	S13: NVH, Akustik, Rastmoment, Stufenschrägung & Regelung (MTPA / Feldschwächung).
+A28	("rolling bearing" OR "hybrid bearing" OR "bearing current" OR "EDM") AND ("electric motor" OR "high-speed" OR "inverter")	5	S19: Wälzlager, Hybrid-Keramiklager (Si3N4), Inverter-Lagerströme (EDM) & Hochdrehzahl-Dichtungen.
+A29	("induction motor" OR "outer rotor" OR "switched reluctance") AND ("traction" OR "electric vehicle") AND ("efficiency" OR "copper rotor")	5	S03/S06: Asynchronmaschine (Kupferkäfig), Außenläufer & geschaltete Reluktanz (SRM) als Traktions-Alternativen.
+A30	("rare earth" OR "dysprosium" OR "magnet-free" OR "supply chain" OR "recycling") AND ("electric motor" OR "permanent magnet")	5	S31: Resilienz, Seltene-Erden-Reduktion (Dy/Tb-frei), Magnet-Recycling & Lieferketten-Unabhängigkeit.
+A31	("electric vehicle" OR automotive) AND PMSM AND (traction OR efficiency)	5	S20: Automotive & Nutzfahrzeuge (Pkw-E-Achse, Radnabenmotor, Schwerlast & Wirkungsgrad).
+A32	(robot OR cobot OR humanoid) AND ("electric motor" OR "BLDC" OR "PMSM") AND (torque OR actuator)	5	S21/PF23: Robotik, Cobots & Humanoide (Torquemotoren, Drehmomentdichte & Gelenkaktuatoren).
+A33	(spacecraft OR satellite OR "reaction wheel" OR "Mars rover") AND ("electric motor" OR "actuator" OR "vacuum")	5	S22/PF22: Raumfahrt / Space (Reaktionsräder, CMGs, Rover-Aktuatoren, Vakuum & Ausgasung).
+A34	(aircraft OR eVTOL OR aerospace) AND ("electric motor" OR "electric propulsion") AND (PMSM OR Halbach OR motor)	5	S23/PF21: Luftfahrt & eVTOL (Leistungsdichte >10 kW/kg, Halbach-Array & elektrischer Flugantrieb).
+A35	(defense OR military OR submarine OR naval OR armored) AND ("electric drive" OR "electric propulsion" OR "permanent magnet motor")	5	S24/PF25: Verteidigung & Marine (robuste Elektroantriebe, Redundanz, Signatur & Schockfestigkeit).
+A36	("high-speed spindle" OR "IE5" OR "wind turbine" OR "industrial motor") AND ("PMSM" OR "SynRM" OR "efficiency")	5	S25/PF25: Industrie, Werkzeugspindeln (>40k rpm), IE5-Motoren & Windkraft-Direktantriebe.
+A37	(medical OR surgical OR "MRI" OR "blood pump" OR "VAD") AND ("electric motor" OR "piezoelectric" OR "magnetic bearing")	5	S26/PF24: Medizintechnik & Labor (Chirurgie, MRT-Piezo/Ultraschall-Aktuatoren, Magnetlager-Blutpumpen).
+A38	(marine OR ship OR railway OR "pod drive" OR "underwater") AND ("electric propulsion" OR "traction motor")	5	S27/PF25: Marine (Pod-Antriebe), Unterwasser-ROVs & Bahntraktionsmotoren.
+A39	("partial discharge" OR "Paschen" OR "fault-tolerant") AND ("aircraft" OR "aerospace" OR "motor")	5	S23/PF21: Problemfeld Luftfahrt-Teilentladung (Paschen-Kurve bei Unterdruck) & fehlertolerante Wicklungen.
+A40	("quasi-direct drive" OR "actuator") AND (robot OR humanoid OR legged) AND (motor OR thermal)	5	S21/PF23: Problemfeld Robotik-Aktuatoren (QDD, Drehmomentdichte & thermisches Halten bei n=0).
+A41	("e-bike" OR "electric bicycle" OR "hub motor" OR "pedelec") AND (motor OR PMSM OR BLDC)	5	S28: E-Bikes & Mikromobilität (36/48-V-Mittelmotor, Nabenmotor, Getriebe, Leichtbau & Wirkungsgrad).
+A42	("power tool" OR "cordless" OR "brushless DC" OR "outer rotor") AND (motor OR BLDC) AND (efficiency OR torque)	5	S29: Gartengeräte & Akku-Power-Tools (18–54-V-BLDC-Außenläufer, Überlast, Kosten & Blockierstrom).
+A43	(compressor OR pump OR HVAC) AND (PMSM OR BLDC OR "permanent magnet")	5	S33: Pumpen, Kompressoren & HVAC (Nassläufer-Spaltrohrpumpen, >100k-rpm-Turbokompressoren & Wärmepumpen).
+A44	("electromechanical actuator" OR "linear actuator" OR "brake-by-wire" OR "steer-by-wire") AND (motor OR PMSM OR BLDC)	5	S34: Elektromechanische Aktuatoren (EMA, Flight-Control, Steer-/Brake-by-Wire, Linearaktuatoren & Verklemmschutz).
+A45	(railway OR locomotive OR train OR tram) AND (traction OR PMSM OR "electric motor")	5	S35: Schienenfahrzeuge & Bahntraktion (ICE/Metro/Lokomotiven, ASM vs. PMSM, IEC 60349/61373 & Kurzschlussverhalten).
+A46	("Taylor-Couette" OR "annular gap") AND (torque OR friction OR drag OR heat) AND (roughness OR axial OR oil)	5	S11/PF03: Luftspaltverluste — Taylor-Couette-Reibmoment, Wand-/Nut-Rauheit, Zweiphasen-Drag & Sieden.
+A47	"Taylor-Couette" AND ("heat transfer" OR "Nusselt" OR "axial flow") AND (torque OR drag OR gap)	5	S11/PF03: Luftspaltverluste — Momentenskalierung, axiale Durchströmung, Helix-Widerstandsreduktion & Wärmeübergang.
+A48	("permanent magnet" OR PMSM) AND ("eddy current" OR "eddy-current") AND (rotor OR magnet OR stator)	5	S11/S08/PF03: Elektromagnetische Luftspalt- & Rotor-Wirbelstromverluste (Mikrostruktur, Formoptimierung, Magnete).

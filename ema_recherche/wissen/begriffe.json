@@ -1,0 +1,22 @@
+{
+  "begriffe": [
+    {"id": "BEG:PSM", "label": "PSM / PMSM", "sp": "S01", "syn": ["pmsm", "permanent magnet synchronous motor", "permanenterregte synchronmaschine", "ipm", "ipmsm", "spm"]},
+    {"id": "BEG:V_IPM", "label": "V-IPM / Doppel-V", "sp": "S01", "syn": ["v-shape", "double-v", "doppel-v", "v-magnet", "flux barrier", "flussbarriere", "magnet bridge", "magnetsteg"]},
+    {"id": "BEG:SynRM", "label": "SynRM / PMa-SynRM", "sp": "S02", "syn": ["synrm", "synchronous reluctance", "synchronreluktanz", "pma-synrm", "reluktanzmaschine", "salienz", "saliency"]},
+    {"id": "BEG:ASM", "label": "ASM / Induktionsmaschine", "sp": "S03", "syn": ["induction motor", "asynchronmaschine", "squirrel cage", "käfigläufer", "schlupf", "slip", "copper rotor"]},
+    {"id": "BEG:AFM", "label": "Axialfluss (AFM / YASA)", "sp": "S04", "syn": ["axial flux", "axialfluss", "yasa", "dual rotor", "pancake motor", "afpm"]},
+    {"id": "BEG:EESM", "label": "EESM / Fremderregt", "sp": "S05", "syn": ["eesm", "wfsm", "wound rotor synchronous", "fremderregt", "externally excited", "brushless excitation", "schleifring"]},
+    {"id": "BEG:Aussenlaeufer", "label": "Außenläufer / Radnabe", "sp": "S06", "syn": ["outer rotor", "außenläufer", "in-wheel", "radnabenmotor", "hub motor", "transverse flux", "switched reluctance", "srm"]},
+    {"id": "BEG:NdFeB", "label": "NdFeB-Magnete", "sp": "S08", "syn": ["ndfeb", "neodymium", "neodym", "n42sh", "n42uh", "n35eh", "dysprosium", "terbium", "grain boundary diffusion", "gbd"]},
+    {"id": "BEG:Ferrit", "label": "Ferrit-Magnete", "sp": "S08", "syn": ["ferrite", "ferrit", "srfe", "y30", "demagnetization", "entmagnetisierung", "coercivity", "hcj"]},
+    {"id": "BEG:Elektroblech", "label": "Elektroblech / CoFe", "sp": "S09", "syn": ["electrical steel", "elektroblech", "m250-35a", "m270-35a", "no20", "cofe", "hiperco", "silicon steel", "iron loss", "eisenverlust"]},
+    {"id": "BEG:CFK_Bandage", "label": "CFK-Bandage / 42CrMo4", "sp": "S09", "syn": ["carbon sleeve", "cfk-bandage", "retaining sleeve", "42crmo4", "burst speed", "berstdrehzahl", "yield strength"]},
+    {"id": "BEG:Hairpin", "label": "Hairpin-Wicklung", "sp": "S10", "syn": ["hairpin", "rectangular wire", "flat wire", "ac loss", "skin effect", "proximity effect", "litz wire", "fill factor", "füllfaktor"]},
+    {"id": "BEG:Oelkuehlung", "label": "Ölspritzkühlung", "sp": "S11", "syn": ["oil spray", "oil cooling", "spritzöl", "ölspritzkühlung", "end winding", "wickelkopf", "water jacket", "wassermantel", "hollow shaft", "hohlwelle"]},
+    {"id": "BEG:Hochdrehzahl", "label": "Hochdrehzahl / Lagerstrom", "sp": "S12", "syn": ["high speed", "hochdrehzahl", "press fit", "pressverband", "spline", "verzahnung", "bearing current", "lagerstrom", "edm", "ceramic bearing"]},
+    {"id": "BEG:NVH", "label": "Rastmoment / NVH / MTPA", "sp": "S13", "syn": ["cogging torque", "rastmoment", "torque ripple", "drehmomentwelligkeit", "skew", "schrägung", "mtpa", "field weakening", "feldschwächung", "nvh"]},
+    {"id": "BEG:SiC_800V", "label": "800-V-SiC-Inverter", "sp": "S14", "syn": ["800v", "800 v", "sic", "silicon carbide", "siliziumkarbid", "inverter", "umrichter", "partial discharge", "teilentladung", "pdiv", "du/dt"]},
+    {"id": "BEG:Normen", "label": "IEC 60034 / UN R100", "sp": "S15", "syn": ["iec 60034", "iec 60664", "2019/1781", "un r100", "ie4", "ie5", "iso 26262", "creepage", "clearance"]},
+    {"id": "BEG:FEM_CFD", "label": "FEM / LBM-CFD / Surrogat", "sp": "S16", "syn": ["elmer", "femm", "getdp", "calculix", "fluidx3d", "lbm", "finite element", "surrogate", "physicsnemo", "digital twin"]}
+  ]
+}
