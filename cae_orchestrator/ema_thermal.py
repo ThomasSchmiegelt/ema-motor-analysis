@@ -316,39 +316,42 @@ def compute_losses(geom: dict, axial: float, rpm: float, iq: float, id_: float,
     P_Fe_s   = 0.75 * P_Fe_total
     P_Fe_r   = 0.25 * P_Fe_total
 
-    # Magnet eddy losses — empirical 0.5 % of stator copper at base speed,
-    # scaling quadratically with electrical frequency (eddy ∝ f²)
-    f_base_ratio = (f_el / max(50, f_el))        # cap at 1 — eddy already non-trivial above f_base
-    P_Mag_unseg = 0.005 * P_Cu + 0.02 * P_Fe_total * (f_el / 200)**2
-    # **Ohne Magnet kein Magnetverlust.** Gemessen am 06.10.2026 beim
-    # Variantendurchlauf: ASM, EESM und GSM bekamen 9,5 W
-    # Magnet-Wirbelstromverlust zugeschrieben -- Maschinen, die keinen Magneten
-    # haben. Die Formel steht auf `P_Cu` und `P_Fe` und fragt nicht, ob es
-    # ueberhaupt etwas gibt, worin ein Wirbelstrom fliessen koennte.
-    # (Die VIEL groessere Luecke -- Kaefig-, Erreger- und Buerstenverluste
-    # fehlen diesem Modell ganz -- steht als eigener Befund in BEFUNDE.md und
-    # ist hier NICHT behoben.)
-    try:
-        import ema_maschinenart as _MA
-        if not _MA.hole(_MA.art_code(geom)).hat_magnete:
-            P_Mag_unseg = 0.0
-    except Exception:                                   # noqa: BLE001
-        pass
-
-    # Magnet segmentation: eddy loss drops ~1/n² per cut direction (axial n_ax,
-    # circumferential n_circ). This holds in the resistance-limited regime, i.e.
-    # while a segment is narrower than the skin depth δ; once a segment is wider
-    # than δ (high frequency) further segmentation no longer follows 1/n².
-    n_ax   = max(1, _z(geom, "nAx", 1))
-    n_circ = max(1, _z(geom, "nCirc", 1))
-    k_seg  = (1.0 / n_ax**2) * (1.0 / n_circ**2 if n_circ > 1 else 1.0)
-    P_Mag  = P_Mag_unseg * k_seg
-
-    rho_mag = float(mag.get("rho_el", 1.4e-6))               # NdFeB ≈ 1.4 µΩ·m
+    # Magnet eddy losses — physikalisch an Magnetmasse, spezifischen Widerstand
+    # und Skin-Tiefe gekoppelt (E-103-Fix: die frühere Proxy-Formel
+    # `0.02 * P_Fe_total * (f_el / 200)**2` skalierte kubisch mit `f_el^3` und
+    # ignorierte Magnetmasse & `rho_el` -> 66,4 kW / 2.005 °C in Bench5_A!).
+    rho_mag = max(1e-7, float(mag.get("rho_el", 1.4e-6)))    # NdFeB ≈ 1.4 µΩ·m, Ferrit ≈ 1e4 Ω·m
     mu_mag  = 4e-7 * math.pi * float(mag.get("mu_r", 1.05))
     delta_skin_mm = (math.sqrt(rho_mag / (math.pi * f_el * mu_mag)) * 1000.0
                      if f_el > 0 else 1e9)
+    n_ax   = max(1, _z(geom, "nAx", 1))
+    n_circ = max(1, _z(geom, "nCirc", 1))
+    k_seg  = (1.0 / n_ax**2) * (1.0 / n_circ**2 if n_circ > 1 else 1.0)
     magW_mm  = _z(geom, "magWidth", 35.0)
+    magH_mm  = _z(geom, "magThick", 5.0)
+    L_m      = axial / 1000.0
+    n_poles_m = int(geom["p"]) * 2
+    V_mag_m3 = n_poles_m * (magW_mm / 1000.0) * (magH_mm / 1000.0) * L_m
+    # Nutoberwellen-Wechselfeld im Magneten (typ. ~2–6 % von B_gap; bei IPM geschirmt):
+    b_ripple = 0.04 * float(perf.get("B_gap_T", 0.5))
+    w_eff_m  = (magW_mm / 1000.0) / n_circ
+    # Klassische Wirbelstrom-Plattenformel (widerstandsbegrenzt): p_e = (pi^2 * f^2 * B^2 * w^2) / (6 * rho),
+    # begrenzt durch Skin-Effekt (faktor_skin <= 1), sodass hohe Frequenzen nicht unphysikalisch eskalieren.
+    f_eff    = min(f_el, max(200.0, f_el))
+    p_eddy_wm3 = (math.pi ** 2 * f_eff ** 2 * b_ripple ** 2 * (min(w_eff_m, delta_skin_mm / 1000.0) ** 2)) / (6.0 * rho_mag)
+    # Axiale Segmentierung wirkt quadratisch bis zur Skin-Grenze:
+    P_Mag_unseg = 0.005 * P_Cu + p_eddy_wm3 * V_mag_m3 * (n_circ ** 2)
+    P_Mag_unseg_phys = max(0.0, P_Mag_unseg)
+    # Bei Maschinen ohne Magnete keine Magnetverluste:
+    try:
+        import ema_maschinenart as _MA
+        if not _MA.hole(_MA.art_code(geom)).hat_magnete:
+            P_Mag_unseg_phys = 0.0
+    except Exception:                                   # noqa: BLE001
+        pass
+
+    P_Mag_unseg = P_Mag_unseg_phys
+    P_Mag = max(0.0, (0.005 * P_Cu if P_Mag_unseg > 0 else 0.0) + p_eddy_wm3 * V_mag_m3 / (n_ax ** 2))
     w_seg_mm = min(magW_mm / n_circ, axial / n_ax)           # smallest segment dim
     seg_active = (n_ax > 1 or n_circ > 1)
     seg_warning = seg_active and (w_seg_mm > delta_skin_mm)   # δ < segment ⇒ ineffective
@@ -603,7 +606,13 @@ def solve_steady(G: dict, P_dict: dict, T_amb: float = 25.0) -> dict:
     rhs[H] += G["G_h_amb"] * (T_amb + G.get("_delta_T_coolant", 0))
     rhs[W] += G.get("G_w_cool", 0.0) * (T_amb + G.get("_delta_T_coolant", 0))
     T = np.linalg.solve(-A, rhs)
-    return {
+    t_max_node = float(np.max(T))
+    warn = (
+        f"ACHTUNG: {t_max_node:.0f} °C liegt außerhalb der LPTN-Gültigkeit (>350 °C; "
+        "lineares Modell ohne Strahlung/Phasenübergang)."
+        if t_max_node > 350.0 else ""
+    )
+    out = {
         "T_winding":  round(float(T[W]),  1),
         "T_stator":   round(float(T[SI]), 1),
         "T_rotor":    round(float(T[RI]), 1),
@@ -613,6 +622,9 @@ def solve_steady(G: dict, P_dict: dict, T_amb: float = 25.0) -> dict:
         "T_ambient":  T_amb,
         "cooling":    G["_label"],
     }
+    if warn:
+        out["thermal_warning"] = warn
+    return out
 
 
 def solve_transient(G: dict, C_dict: dict, P_dict: dict,

@@ -140,6 +140,18 @@ def build_full_motor_script(geom: dict, axial_len: float, save_path: str,
     _ng     = ema_wicklung.nutgeometrie(geom)
     dtheta  = 2 * _m.pi / n_slots
     slot_w  = _ng["nut_breite_mm"]
+    slot_open_ratio = max(0.15, min(1.0, float(geom.get("slotOpeningRatio", 1.0) or 1.0)))
+    tooth_tip_mm = max(0.0, min(6.0, float(geom.get("toothTipMm", 0.0) or 0.0)))
+    slot_fillet_mm = max(0.0, min(4.0, float(geom.get("slotFilletMm", 0.0) or 0.0)))
+    show_liner = bool(geom.get("showLiner", False))
+    barrier_shape = str(geom.get("barrierShape", "obround") or "obround").lower()
+    if barrier_shape not in ("obround", "contour"):
+        barrier_shape = "obround"
+    _bo = float(geom.get("bridgeOuterMm", 0.0) or 0.0)
+    bridge_outer_mm = max(0.8, min(5.0, _bo)) if _bo > 0.0 else 1.3
+    rotor_cool_hole_d = max(0.0, min(30.0, float(geom.get("rotorCoolHoleD", 0.0) or 0.0)))
+    skew_deg_3d = float(geom.get("skew_deg", 0.0) or 0.0)
+    skew_segs_3d = max(1, min(12, int(geom.get("skew_segments", 1) or 1)))
 
     # Magnet placement comes from the single source of truth (ema_topology).
     legs, _meta = magnet_legs(geom)
@@ -417,6 +429,15 @@ R_bore    = {R_bore}
 axial     = {axial}
 poles     = {poles};  n_slots = {n_slots}
 slot_dep  = {slot_dep}; slot_w = {slot_w!r}
+SLOT_OPEN_RATIO = {slot_open_ratio!r}
+TOOTH_TIP_MM    = {tooth_tip_mm!r}
+SLOT_FILLET_MM  = {slot_fillet_mm!r}
+SHOW_LINER      = {show_liner!r}
+BARRIER_SHAPE   = {barrier_shape!r}
+BRIDGE_OUTER_MM = {bridge_outer_mm!r}
+ROTOR_COOL_HOLE_D = {rotor_cool_hole_d!r}
+SKEW_DEG_3D = {skew_deg_3d!r}
+SKEW_SEGS_3D = {skew_segs_3d!r}
 legs      = {recs_json}   # pole-local magnet placement records (ema_topology)
 n_layers  = {n_layers}; ins   = {ins}; cond_w = {cond_w!r}; layer_h = {layer_h!r}   # volle Genauigkeit, s. u.
 coil_pitch = {coil_pitch}
@@ -1015,6 +1036,31 @@ if GEN_ROTOR:
                 cap = Part.makeCylinder(cap_r, axial + 4, App.Vector(ex, 0, -axial / 2 - 2))
                 cap = cap.transformGeometry(m); cap.translate(App.Vector(cx, cy, 0))
                 pocket_shapes.append(cap)
+            if BARRIER_SHAPE == "contour":
+                # Kompakte, tangential verjüngte Flussbarrieren-Entlastung (Abstand zu Außen- & Mittelsteg gewahrt)
+                _ext_len = max(0.8, min(T * 0.65, (R_rot - BRIDGE_OUTER_MM) * 0.04))
+                _ext_w   = max(0.8, _pt * 0.58)
+                for _sgn in (-1.0, 1.0):
+                    _ang_e = pole_ang + h_ang + _sgn * 0.22
+                    _ex = cx + _sgn * (L / 2 + cap_r * 0.55) * math.cos(pole_ang + h_ang)
+                    _ey = cy + _sgn * (L / 2 + cap_r * 0.55) * math.sin(pole_ang + h_ang)
+                    if math.hypot(_ex, _ey) + _ext_w / 2.0 + BRIDGE_OUTER_MM + 0.3 < R_rot:
+                        _eb = Part.makeBox(_ext_len, _ext_w, axial + 4,
+                                           App.Vector(-_ext_len / 2.0, -_ext_w / 2.0, -axial / 2 - 2))
+                        _me = App.Matrix(); _me.rotateZ(_ang_e)
+                        _eb = _eb.transformGeometry(_me); _eb.translate(App.Vector(_ex, _ey, 0))
+                        pocket_shapes.append(_eb)
+
+    # Axiale Rotorjoch-Kühl-/Erleichterungsbohrungen (optional, zwischen Welle & Magneten)
+    if ROTOR_COOL_HOLE_D > 0.5 and HAT_MAGNETE:
+        _r_ch = ROTOR_COOL_HOLE_D / 2.0
+        _pcr_ch = R_shaft + (R_rot - R_shaft) * 0.36
+        if _pcr_ch - _r_ch > R_shaft + 3.0 and _pcr_ch + _r_ch < R_rot - 8.0:
+            for _ci in range(poles):
+                _ca = (_ci + 0.5) * (2.0 * math.pi / poles)
+                _ch = Part.makeCylinder(_r_ch, axial + 4,
+                                        App.Vector(_pcr_ch * math.cos(_ca), _pcr_ch * math.sin(_ca), -axial / 2 - 2))
+                pocket_shapes.append(_ch)
 
     # Kaefignuten (ASM). Beim Kaefiglaeufer gibt es keine Magnettaschen, sondern
     # `n` Laeufernuten unter einem Blechsteg. Sie werden AUS DEMSELBEN
@@ -1142,6 +1188,20 @@ if GEN_ROTOR:
         print("WARN: Rotoreisen nach den Schnitten ungültig — nutze die ungeschnittene "
               "Rotorscheibe (Magnettaschen entfallen in der CAD-Darstellung)")
         rotor_solid = rotor_base
+    # Optionale axiale Stufenschrägung (step skew) im 3D-Rotor
+    if SKEW_SEGS_3D > 1 and abs(SKEW_DEG_3D) > 0.05 and HAT_MAGNETE:
+        _dz = axial / SKEW_SEGS_3D
+        _slices = []
+        for _sk in range(SKEW_SEGS_3D):
+            _z0 = -axial / 2.0 + _sk * _dz
+            _box = Part.makeBox(2.4 * R_rot, 2.4 * R_rot, _dz,
+                                App.Vector(-1.2 * R_rot, -1.2 * R_rot, _z0))
+            _sl = rotor_solid.common(_box)
+            _ang_sk = -SKEW_DEG_3D / 2.0 + (_sk + 0.5) * (SKEW_DEG_3D / SKEW_SEGS_3D)
+            _ms = App.Matrix(); _ms.rotateZ(math.radians(_ang_sk))
+            _slices.append(_sl.transformGeometry(_ms))
+        if _slices:
+            rotor_solid = Part.makeCompound(_slices)
     _add("Rotor", rotor_solid, (0.40, 0.40, 0.46))
 
     # Der Kaefig selbst: Staebe in den Nuten und die beiden Kurzschlussringe.
@@ -1429,17 +1489,70 @@ if GEN_STATOR:
     stator_solid = stator_ring.cut(stator_bore)
 
     slot_shapes = []
+    liner_shapes = []
+    _use_profile = (SLOT_OPEN_RATIO < 0.99 or TOOTH_TIP_MM > 0.05 or SLOT_FILLET_MM > 0.05)
     for s in range(n_slots):
-        ang      = s * dtheta
-        slot_box = Part.makeBox(slot_dep + 1, slot_w, axial + 4,
-                                App.Vector(R_si - 0.5, -slot_w / 2, -axial / 2 - 2))
+        ang = s * dtheta
         m = App.Matrix(); m.rotateZ(ang)
+        if _use_profile:
+            _b0 = max(0.8, slot_w * SLOT_OPEN_RATIO)
+            _h0 = max(0.4, min(TOOTH_TIP_MM, slot_dep * 0.25)) if (SLOT_OPEN_RATIO < 0.99 or TOOTH_TIP_MM > 0.05) else 0.0
+            _h1 = _h0 * 0.65
+            _hw = slot_w / 2.0
+            _hb = _b0 / 2.0
+            _x0 = R_si - 0.5
+            _x1 = R_si + _h0
+            _x2 = R_si + _h0 + _h1
+            _x3 = R_si + slot_dep
+            _rf = max(0.0, min(SLOT_FILLET_MM, _hw * 0.85, max(0.0, (_x3 - _x2) * 0.45)))
+            _pts = [App.Vector(_x0, -_hb, -axial / 2 - 2)]
+            if _h0 > 0.0:
+                _pts += [App.Vector(_x1, -_hb, -axial / 2 - 2), App.Vector(_x2, -_hw, -axial / 2 - 2)]
+            else:
+                _pts += [App.Vector(_x0, -_hw, -axial / 2 - 2)]
+            if _rf > 0.15:
+                _pts.append(App.Vector(_x3 - _rf, -_hw, -axial / 2 - 2))
+                for _k in range(1, 5):
+                    _a = -math.pi / 2.0 + _k * (math.pi / 8.0)
+                    _pts.append(App.Vector(_x3 - _rf + _rf * math.sin(_a + math.pi / 2.0),
+                                           -(_hw - _rf) - _rf * math.cos(_a + math.pi / 2.0), -axial / 2 - 2))
+                _pts.append(App.Vector(_x3, _hw - _rf, -axial / 2 - 2))
+                for _k in range(1, 5):
+                    _a = _k * (math.pi / 8.0)
+                    _pts.append(App.Vector(_x3 - _rf + _rf * math.cos(_a),
+                                           (_hw - _rf) + _rf * math.sin(_a), -axial / 2 - 2))
+                _pts.append(App.Vector(_x3 - _rf, _hw, -axial / 2 - 2))
+            else:
+                _pts += [App.Vector(_x3, -_hw, -axial / 2 - 2), App.Vector(_x3, _hw, -axial / 2 - 2)]
+            if _h0 > 0.0:
+                _pts += [App.Vector(_x2, _hw, -axial / 2 - 2), App.Vector(_x1, _hb, -axial / 2 - 2), App.Vector(_x0, _hb, -axial / 2 - 2)]
+            else:
+                _pts += [App.Vector(_x0, _hw, -axial / 2 - 2)]
+            _pts.append(_pts[0])
+            _wire = Part.makePolygon(_pts)
+            _face = Part.Face(_wire)
+            slot_box = _face.extrude(App.Vector(0, 0, axial + 4))
+        else:
+            slot_box = Part.makeBox(slot_dep + 1, slot_w, axial + 4,
+                                    App.Vector(R_si - 0.5, -slot_w / 2, -axial / 2 - 2))
         slot_shapes.append(slot_box.transformGeometry(m))
+
+        if SHOW_LINER:
+            _lt = min(0.5, max(0.25, ins * 0.6))
+            _x_l0 = R_si + (TOOTH_TIP_MM + 0.4 if SLOT_OPEN_RATIO < 0.99 else 0.3)
+            _lw = max(1.0, slot_w - 0.05)
+            _ld = max(2.0, (R_si + slot_dep - 0.3) - _x_l0)
+            _lo = Part.makeBox(_ld, _lw, axial + 0.4, App.Vector(_x_l0, -_lw / 2.0, -axial / 2 - 0.2))
+            _li = Part.makeBox(_ld - _lt, max(0.4, _lw - 2 * _lt), axial + 0.8,
+                               App.Vector(_x_l0, -max(0.4, _lw - 2 * _lt) / 2.0, -axial / 2 - 0.4))
+            liner_shapes.append(_lo.cut(_li).transformGeometry(m))
 
     stator_solid = stator_solid.cut(Part.makeCompound(slot_shapes))
     if not stator_solid.isValid():
         raise RuntimeError("Stator invalid after slot cuts")
     _add("Stator", stator_solid, (0.35, 0.35, 0.40))
+    if liner_shapes:
+        _add("Slot_Liner", Part.makeCompound(liner_shapes), (0.95, 0.92, 0.80))
 
 # ── 5. HAIRPIN CONDUCTORS (C lanes/slot, U-crowns + weld tabs, 3-phase) ───
 # Each slot holds n_layers radial conductor lanes. At the +z (crown) face a
@@ -1481,7 +1594,8 @@ def _lane_flare(k):
 wh_flare_max = max([_lane_flare(_k) for _k in range(max(1, n_layers))])
 
 def _r_lane(k):
-    return R_si + ins + k * (layer_h + ins) + layer_h / 2.0
+    _lip_off = (TOOTH_TIP_MM * 1.45 if (SLOT_OPEN_RATIO < 0.99 or TOOTH_TIP_MM > 0.05) else 0.0)
+    return R_si + _lip_off + ins + k * (layer_h + ins) + layer_h / 2.0
 
 def _pt(r, th, z):
     return App.Vector(r * math.cos(th), r * math.sin(th), z)

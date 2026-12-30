@@ -1864,9 +1864,27 @@ def compute_advanced_em(geom: dict, perf: dict, axial_mm: float,
     id_pk  = abs(id_fw)
     # d-axis armature-reaction field opposing the magnet (per pole, simplified)
     H_arm  = (N_ph * k_w * id_pk) / (p * max(g_eff_d, 1e-6))
+    H_arm_kAm = H_arm / 1000.0
     B_arm  = MU0 * MU_R_MAG * H_arm
     margin = B_op - B_arm
-    demag_risk = margin < 0.1 * Br_T
+
+    # Echte Hcj(T)-Prüfung (Saint-Langma-Katalogwerte; Ferrit mit beta_Hcj > 0 -> -40 °C Kältetest!)
+    hcj_20 = float(mag.get("Hcj_kAm", 0.0)) if mag else 0.0
+    beta_h = float(mag.get("beta_Hcj", 0.0)) if mag else 0.0
+    cold_risk = False
+    hcj_T_kAm = None
+    demag_model = "B_0.9Br_fallback"
+    if hcj_20 > 0.0:
+        demag_model = "Hcj_T"
+        hcj_T_kAm = max(0.0, hcj_20 * (1.0 + beta_h * (magnet_temp_C - 20.0)))
+        hot_risk = (margin < 0.1 * Br_T) or (H_arm_kAm >= 0.85 * hcj_T_kAm)
+        if beta_h > 0.0:
+            # Ferrit verliert Koerzitivfeldstärke bei Kälte (-40 °C)!
+            hcj_m40 = max(0.0, hcj_20 * (1.0 + beta_h * (-40.0 - 20.0)))
+            cold_risk = H_arm_kAm >= 0.85 * hcj_m40
+        demag_risk = hot_risk or cold_risk
+    else:
+        demag_risk = margin < 0.1 * Br_T
 
     # Alles hier ist auf EINE Windung je Nut bezogen (s. Kopf). Sobald jemand einen
     # wirklichen Umrichter vorgibt, kommen die KLEMMENwerte daneben -- sonst liest
@@ -1896,6 +1914,10 @@ def compute_advanced_em(geom: dict, perf: dict, axial_mm: float,
             "B_armature_T":  round(B_arm, 3),
             "margin_T":      round(margin, 3),
             "id_worstcase_A": round(id_pk, 0),
+            "Hcj_T_kAm":     round(hcj_T_kAm, 1) if hcj_T_kAm is not None else None,
+            "H_arm_kAm":     round(H_arm_kAm, 1),
+            "cold_risk_m40C": bool(cold_risk),
+            "demag_model":   demag_model,
             "risk":          bool(demag_risk),
         },
     }

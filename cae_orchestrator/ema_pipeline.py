@@ -945,10 +945,14 @@ def _make_video(frames_dir: str, fps: int = 15) -> str | None:
 # Die beiden Vollmaterialien stehen nicht in dieser Lieferliste; ihr ``mu_r``
 # ist ausdruecklich ``"annahme"`` und nicht abgeleitet.
 LAMINATES = {
+    "no20":         {"label": "NO20 (Dünnblech, 0.20 mm)",      "specific_loss_Wkg": 2.0,  "B_sat_T": 1.65, "density": 7650, "E": 200000, "nu": 0.30, "yield_mpa": 480, "mu_r": 460, "magnet_beleg": "orientierung_iec60404_8_4"},
+    "no27":         {"label": "NO27 (Dünnblech, 0.27 mm)",      "specific_loss_Wkg": 2.3,  "B_sat_T": 1.68, "density": 7650, "E": 200000, "nu": 0.30, "yield_mpa": 460, "mu_r": 468, "magnet_beleg": "orientierung_iec60404_8_4"},
+    "no30":         {"label": "NO30 (Traktion, 0.30 mm)",       "specific_loss_Wkg": 2.6,  "B_sat_T": 1.68, "density": 7650, "E": 200000, "nu": 0.30, "yield_mpa": 450, "mu_r": 470, "magnet_beleg": "orientierung_iec60404_8_4"},
     "m250_35a":     {"label": "M250-35A (Premium, 0.35 mm)",   "specific_loss_Wkg": 2.5,  "B_sat_T": 1.65, "density": 7600, "E": 200000, "nu": 0.30, "yield_mpa": 350, "J_2500_T": 1.49, "J_5000_T": 1.6, "J_10000_T": 1.7, "mu_r": 474, "magnet_beleg": "thyssenkrupp powercore / DIN EN 10106"},
     "m270_35a":     {"label": "M270-35A (Standard, 0.35 mm)",  "specific_loss_Wkg": 2.7,  "B_sat_T": 1.70, "density": 7650, "E": 200000, "nu": 0.30, "yield_mpa": 340, "J_2500_T": 1.49, "J_5000_T": 1.6, "J_10000_T": 1.7, "mu_r": 474, "magnet_beleg": "thyssenkrupp powercore / DIN EN 10106"},
     "m400_50a":     {"label": "M400-50A (Günstig, 0.50 mm)",   "specific_loss_Wkg": 4.0,  "B_sat_T": 1.80, "density": 7700, "E": 200000, "nu": 0.30, "yield_mpa": 380, "J_2500_T": 1.53, "J_5000_T": 1.63, "J_10000_T": 1.73, "mu_r": 487, "magnet_beleg": "thyssenkrupp powercore / DIN EN 10106"},
     "m800_65a":     {"label": "M800-65A (Grob, 0.65 mm)",      "specific_loss_Wkg": 8.0,  "B_sat_T": 1.85, "density": 7800, "E": 210000, "nu": 0.30, "yield_mpa": 400, "J_2500_T": 1.6, "J_5000_T": 1.7, "J_10000_T": 1.78, "mu_r": 509, "magnet_beleg": "thyssenkrupp powercore / DIN EN 10106"},
+    "cofe_hiperco50": {"label": "CoFe / Hiperco 50 (Orient.)", "specific_loss_Wkg": 2.2, "B_sat_T": 2.35, "density": 8120, "E": 207000, "nu": 0.30, "yield_mpa": 400, "mu_r": 1200, "magnet_beleg": "orientierung_literatur"},
     "steel_s235":   {"label": "Stahl S235 (Vollmaterial)",      "specific_loss_Wkg": 15.0, "B_sat_T": 2.00, "density": 7850, "E": 210000, "nu": 0.30, "yield_mpa": 235, "mu_r": 350, "magnet_beleg": "annahme"},
     "steel_42crmo4":{"label": "42CrMo4 vergütet (Vollmaterial)","specific_loss_Wkg": 12.0, "B_sat_T": 2.00, "density": 7850, "E": 210000, "nu": 0.30, "yield_mpa": 900, "mu_r": 300, "magnet_beleg": "annahme"},
 }
@@ -1083,15 +1087,19 @@ def rho_bei(mat: dict, t_c: float) -> float:
 # eintraegt, entscheidet sie ueber eine Spannung. Gelesen wird sie ueber
 # ``ema_magnetlast.dichte`` -- eine Quelle, kein Literal daneben.
 MAGNETS = {
-    "ndfeb_n35":   {"label": "NdFeB N35",   "Br": 1.15, "mu_r": 1.05, "T_op_max":  80, "T_curie": 310, "rho_el": 1.4e-6, "alpha_Br": -0.0012, "density": 7500, "E": 160000, "nu": 0.24, "zug_mpa": 80, "druck_mpa": 1050, "mech_beleg": "annahme"},
-    "ndfeb_n42":   {"label": "NdFeB N42",   "Br": 1.28, "mu_r": 1.05, "T_op_max":  80, "T_curie": 310, "rho_el": 1.4e-6, "alpha_Br": -0.0012, "density": 7500, "E": 160000, "nu": 0.24, "zug_mpa": 80, "druck_mpa": 1050, "mech_beleg": "annahme"},
-    "ndfeb_n50":   {"label": "NdFeB N50",   "Br": 1.40, "mu_r": 1.05, "T_op_max":  80, "T_curie": 310, "rho_el": 1.4e-6, "alpha_Br": -0.0012, "density": 7550, "E": 160000, "nu": 0.24, "zug_mpa": 80, "druck_mpa": 1050, "mech_beleg": "annahme"},
-    # Hochtemperatur-Klassen (Traktion / High-Speed; typ. Dy/Tb-legiert,
-    # Richtwerte der Sinter-NdFeB-Klassen SH=150 °C, UH=180 °C, EH=200 °C):
-    "ndfeb_n42sh": {"label": "NdFeB N42SH", "Br": 1.28, "mu_r": 1.05, "T_op_max": 150, "T_curie": 330, "rho_el": 1.4e-6, "alpha_Br": -0.0011, "density": 7500, "E": 160000, "nu": 0.24, "zug_mpa": 80, "druck_mpa": 1050, "mech_beleg": "annahme", "temp_beleg": "klasse_sh"},
-    "ndfeb_n42uh": {"label": "NdFeB N42UH", "Br": 1.26, "mu_r": 1.05, "T_op_max": 180, "T_curie": 340, "rho_el": 1.4e-6, "alpha_Br": -0.0011, "density": 7550, "E": 160000, "nu": 0.24, "zug_mpa": 80, "druck_mpa": 1050, "mech_beleg": "annahme", "temp_beleg": "klasse_uh"},
-    "ndfeb_n35eh": {"label": "NdFeB N35EH", "Br": 1.17, "mu_r": 1.05, "T_op_max": 200, "T_curie": 350, "rho_el": 1.4e-6, "alpha_Br": -0.0010, "density": 7600, "E": 160000, "nu": 0.24, "zug_mpa": 80, "druck_mpa": 1050, "mech_beleg": "annahme", "temp_beleg": "klasse_eh"},
-    "ferrite":     {"label": "Ferrit Y30",  "Br": 0.40, "mu_r": 1.07, "T_op_max": 250, "T_curie": 450, "rho_el": 1.0e4,  "alpha_Br": -0.0020, "density": 4900, "E": 150000, "nu": 0.28, "zug_mpa": 40, "druck_mpa":  700, "mech_beleg": "annahme"},
+    "ndfeb_n35":   {"label": "NdFeB N35",   "Br": 1.15,  "mu_r": 1.05, "T_op_max":  80, "T_curie": 310, "rho_el": 1.4e-6, "alpha_Br": -0.0012, "Hcj_kAm":  955, "beta_Hcj": -0.00750, "density": 7500, "E": 160000, "nu": 0.24, "zug_mpa": 80, "druck_mpa": 1050, "mech_beleg": "annahme", "temp_beleg": "saint_langma_katalog"},
+    "ndfeb_n42":   {"label": "NdFeB N42",   "Br": 1.28,  "mu_r": 1.05, "T_op_max":  80, "T_curie": 310, "rho_el": 1.4e-6, "alpha_Br": -0.0012, "Hcj_kAm":  955, "beta_Hcj": -0.00750, "density": 7500, "E": 160000, "nu": 0.24, "zug_mpa": 80, "druck_mpa": 1050, "mech_beleg": "annahme", "temp_beleg": "saint_langma_katalog"},
+    "ndfeb_n50":   {"label": "NdFeB N50",   "Br": 1.40,  "mu_r": 1.05, "T_op_max":  80, "T_curie": 310, "rho_el": 1.4e-6, "alpha_Br": -0.0012, "Hcj_kAm":  955, "beta_Hcj": -0.00750, "density": 7550, "E": 160000, "nu": 0.24, "zug_mpa": 80, "druck_mpa": 1050, "mech_beleg": "annahme", "temp_beleg": "saint_langma_katalog"},
+    # Hochtemperatur-Klassen (Saint Langma Company Product Catalog S. 10-13):
+    "ndfeb_n42sh": {"label": "NdFeB N42SH", "Br": 1.30,  "mu_r": 1.05, "T_op_max": 150, "T_curie": 330, "rho_el": 1.4e-6, "alpha_Br": -0.0011, "Hcj_kAm": 1592, "beta_Hcj": -0.00535, "density": 7500, "E": 160000, "nu": 0.24, "zug_mpa": 80, "druck_mpa": 1050, "mech_beleg": "annahme", "temp_beleg": "saint_langma_katalog"},
+    "ndfeb_n42uh": {"label": "NdFeB N42UH", "Br": 1.295, "mu_r": 1.05, "T_op_max": 180, "T_curie": 340, "rho_el": 1.4e-6, "alpha_Br": -0.0010, "Hcj_kAm": 1990, "beta_Hcj": -0.00465, "density": 7550, "E": 160000, "nu": 0.24, "zug_mpa": 80, "druck_mpa": 1050, "mech_beleg": "annahme", "temp_beleg": "saint_langma_katalog"},
+    "ndfeb_n35eh": {"label": "NdFeB N35EH", "Br": 1.195, "mu_r": 1.05, "T_op_max": 200, "T_curie": 350, "rho_el": 1.4e-6, "alpha_Br": -0.0010, "Hcj_kAm": 2388, "beta_Hcj": -0.00420, "density": 7600, "E": 160000, "nu": 0.24, "zug_mpa": 80, "druck_mpa": 1050, "mech_beleg": "annahme", "temp_beleg": "saint_langma_katalog"},
+    "ndfeb_n42eh": {"label": "NdFeB N42EH", "Br": 1.295, "mu_r": 1.05, "T_op_max": 200, "T_curie": 350, "rho_el": 1.4e-6, "alpha_Br": -0.0010, "Hcj_kAm": 2388, "beta_Hcj": -0.00420, "density": 7600, "E": 160000, "nu": 0.24, "zug_mpa": 80, "druck_mpa": 1050, "mech_beleg": "annahme", "temp_beleg": "saint_langma_katalog"},
+    "ndfeb_n42ah": {"label": "NdFeB N42AH", "Br": 1.31,  "mu_r": 1.05, "T_op_max": 220, "T_curie": 360, "rho_el": 1.4e-6, "alpha_Br": -0.0010, "Hcj_kAm": 2706, "beta_Hcj": -0.00393, "density": 7600, "E": 160000, "nu": 0.24, "zug_mpa": 80, "druck_mpa": 1050, "mech_beleg": "annahme", "temp_beleg": "saint_langma_katalog"},
+    "ndfeb_n38vh": {"label": "NdFeB N38VH", "Br": 1.245, "mu_r": 1.05, "T_op_max": 250, "T_curie": 370, "rho_el": 1.4e-6, "alpha_Br": -0.0010, "Hcj_kAm": 3104, "beta_Hcj": -0.00393, "density": 7600, "E": 160000, "nu": 0.24, "zug_mpa": 80, "druck_mpa": 1050, "mech_beleg": "annahme", "temp_beleg": "saint_langma_katalog"},
+    "smco_32h":    {"label": "Sm2Co17-32H", "Br": 1.125, "mu_r": 1.05, "T_op_max": 350, "T_curie": 820, "rho_el": 8.5e-7, "alpha_Br": -0.00035,"Hcj_kAm": 1990, "beta_Hcj": -0.00250, "density": 8400, "E": 150000, "nu": 0.27, "zug_mpa": 40, "druck_mpa":  800, "mech_beleg": "annahme", "temp_beleg": "saint_langma_katalog"},
+    # Ferrit Y30: positiver beta_Hcj -> Kälte-Entmagnetisierungsrisiko bei -40 °C!
+    "ferrite":     {"label": "Ferrit Y30",  "Br": 0.40,  "mu_r": 1.07, "T_op_max": 250, "T_curie": 450, "rho_el": 1.0e4,  "alpha_Br": -0.0020, "Hcj_kAm":  250, "beta_Hcj":  0.00350, "density": 4900, "E": 150000, "nu": 0.28, "zug_mpa": 40, "druck_mpa":  700, "mech_beleg": "annahme", "temp_beleg": "orientierung_literatur"},
 }
 
 # Backward-compat alias for the structural FEM helper

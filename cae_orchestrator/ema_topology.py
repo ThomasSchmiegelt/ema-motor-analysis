@@ -96,6 +96,18 @@ def _spalt(geom: dict) -> float:
     return max(0.05, min(0.3, float((geom or {}).get("magGapMm", 0.1))))
 
 
+def wand_rand_mm(geom: dict) -> float:
+    """Effektiver Außensteg Tasche→Rotorrand [mm] (optional ``bridgeOuterMm``)."""
+    v = float((geom or {}).get("bridgeOuterMm", 0.0) or 0.0)
+    return max(0.8, min(5.0, v)) if v > 0.0 else WAND_RAND_MM
+
+
+def wand_achse_mm(geom: dict) -> float:
+    """Effektiver Mittelsteg Tasche→d-Achse [mm] (optional ``bridgeInnerMm``)."""
+    v = float((geom or {}).get("bridgeInnerMm", 0.0) or 0.0)
+    return max(0.8, min(6.0, v)) if v > 0.0 else WAND_ACHSE_MM
+
+
 def pocket_mode(geom: dict) -> str:
     """Wie die V-Tasche parametriert ist: ``position`` (Vorgabe) | ``diameter`` | ``wand``."""
     m = str((geom or {}).get("pocketMode", "position") or "position").strip().lower()
@@ -263,13 +275,15 @@ def _v_sitz(geom: dict, half_ang: float, mag_h: float, mag_w: float,
     d_half = float(geom["magDist"]) / 2
     if pocket_mode(geom) == "wand":
         gap = _spalt(geom)
+        _wr = wand_rand_mm(geom) if wand_rand is None else wand_rand
+        _wa = wand_achse_mm(geom)
         if mag_w <= 0:                      # „Slot fuellen" -- s. slot_laenge_max
             mag_w = slot_laenge_max(r_rot, r_shaft, half_ang, mag_h, gap,
-                                    wand_rand=wand_rand)
+                                    wand_rand=_wr, wand_achse=_wa)
         d_half, r_pos = sitz_aus_waenden(r_rot, half_ang, mag_h, gap,
-                                         mag_w, wand_rand=wand_rand)
+                                         mag_w, wand_rand=_wr, wand_achse=_wa)
         return r_pos, d_half, mag_w
-    eb = (WAND_RAND_MM if wand_rand is None else wand_rand) + mag_h / 2
+    eb = (wand_rand_mm(geom) if wand_rand is None else wand_rand) + mag_h / 2
     return r_pos, d_half, min(mag_w, _max_magnet_width(r_pos, d_half, half_ang,
                                                        r_rot, eb))
 

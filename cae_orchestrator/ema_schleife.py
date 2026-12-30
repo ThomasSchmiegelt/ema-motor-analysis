@@ -62,9 +62,9 @@ SEARCH_BOUNDS = {
 SEARCH_ENUMS = {
     "magShape": ["v", "vv", "u", "spoke"],
     "windingType": ["hairpin", "rundraht"],
-    "magnet": ["ndfeb_n35", "ndfeb_n42", "ndfeb_n50", "ndfeb_n42sh", "ndfeb_n42uh", "ndfeb_n35eh", "ferrite"],
+    "magnet": ["ndfeb_n35", "ndfeb_n42", "ndfeb_n50", "ndfeb_n42sh", "ndfeb_n42uh", "ndfeb_n35eh", "ndfeb_n42eh", "ndfeb_n42ah", "ndfeb_n38vh", "smco_32h", "ferrite"],
     "rotor_lam": ["steel_42crmo4", "m270_35a", "m400_50a"],
-    "stator_lam": ["m250_35a", "m270_35a", "m400_50a", "m800_65a"],
+    "stator_lam": ["no20", "no27", "no30", "m250_35a", "m270_35a", "m400_50a", "m800_65a"],
     "cooling": ["water", "oil"],
 }
 # Nuten, die sinnvoll mit Polpaarzahlen harmonieren.
@@ -83,7 +83,7 @@ CSV_COLUMNS = [
     "saettigung_pct", "saettigung_engstelle", "P_total_W",
     "mass_g", "preis_rel_eur",
     "g_festigkeit", "g_berst", "g_steg", "g_magnet_t", "g_wicklung_t",
-    "g_saettigung", "g_nut_passt", "g_ziel_p", "g_ziel_t",
+    "g_saettigung", "g_nut_passt", "g_demag", "g_ziel_p", "g_ziel_t",
     "n_gates_ok", "n_gates_total", "all_ok", "score", "error",
 ]
 
@@ -332,6 +332,18 @@ def bewerte_variante(
         except Exception:
             nut_passt = False
 
+        # Entmagnetisierungs-Check bei berechneter Magnettemperatur (+ -40 °C für Ferrit)
+        try:
+            _adv_t = EA.compute_advanced_em(
+                geom, perf, axial, rpm_basis, rpm_max, T_target, mag=mag, magnet_temp_C=t_mag
+            )
+            demag_ok = not bool((_adv_t.get("demag") or {}).get("risk", False))
+            demag_margin_t = float((_adv_t.get("demag") or {}).get("margin_T", 0.0))
+        except Exception:
+            demag_ok = True
+            demag_margin_t = 0.0
+        metrics["demag_margin_T"] = round(demag_margin_t, 3)
+
         gates = {
             "g_festigkeit": sf_burst >= 1.5,
             "g_berst": max_safe >= rpm_burst,
@@ -340,6 +352,7 @@ def bewerte_variante(
             "g_wicklung_t": t_wind <= 180.0,
             "g_saettigung": sat_pct <= 100.0,
             "g_nut_passt": nut_passt,
+            "g_demag": demag_ok,
             "g_ziel_p": p_max_kw >= P_target * 0.95,
             "g_ziel_t": t_peak_nm >= T_target * 0.95,
         }
@@ -350,6 +363,8 @@ def bewerte_variante(
         pen = 0.0
         if not nut_passt:
             pen += 90.0
+        if not demag_ok:
+            pen += 80.0
         if sf_burst < 1.5:
             pen += 120.0 * (1.5 - sf_burst)
         if steg_sf < 1.5:

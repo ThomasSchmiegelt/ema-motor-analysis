@@ -4239,7 +4239,9 @@ def cmd_systempaket(args) -> int:
     gesamt_ok = True
 
     def _run_sub(sub_args: list[str], name: str) -> tuple[int, str]:
-        cmd = [sys.executable, os.path.abspath(__file__), "--url", args.url] + sub_args
+        _venv_py = os.path.join(os.path.dirname(os.path.abspath(__file__)), "venv", "bin", "python")
+        py_bin = _venv_py if (name == "platine" and os.path.isfile(_venv_py)) else sys.executable
+        cmd = [py_bin, os.path.abspath(__file__), "--url", args.url] + sub_args
         r = subprocess.run(cmd, cwd=os.path.dirname(os.path.abspath(__file__)),
                            capture_output=True, text=True, timeout=180)
         out = (r.stdout + ("\n" + r.stderr if r.stderr.strip() else "")).strip()
@@ -4639,6 +4641,73 @@ def cmd_plan(args) -> int:
     _ablegen(args, "plan", text, daten=vkn["meta"], ok=True, pid=pid)
     print(text)
     return EXIT_OK
+
+
+def cmd_fachwissen(args) -> int:
+    """Read-only Zugriff auf die E-Maschinen-Wissensdatenbank (`hermes/ema_recherche`)."""
+    import ema_fachwissen as FW
+
+    aktion = args.aktion
+    try:
+        if aktion == "status":
+            data = FW.status()
+            if args.json:
+                print(json.dumps(data, ensure_ascii=False, indent=2))
+            else:
+                print(f"EMA-Fachwissen: {data['root']}")
+                for k, v in data.items():
+                    if k != "root":
+                        print(f"  {k}: {v}")
+            return 0
+        if aktion == "suche":
+            rows = FW.suche(args.query, limit=args.limit)
+            if args.json:
+                print(json.dumps(rows, ensure_ascii=False, indent=2))
+            else:
+                print("[FREMDTEXT / REFERENZ — keine gerechneten EMA-Zahlen]")
+                for r in rows:
+                    print(f"- {r['titel']} ({r['doi']}, bm25={r['bm25']})")
+                    print(f"  {r['auszug']}")
+            return 0
+        if aktion == "werkstoffe":
+            rows = FW.werkstoffe(kategorie=args.kategorie or None, min_temp_c=args.min_temp)
+            if args.json:
+                print(json.dumps(rows, ensure_ascii=False, indent=2))
+            else:
+                for r in rows:
+                    print(f"- {r['name']} [{r['kategorie']}] Br={r['br_t']} T_max={r['t_max_c']} °C B_sat={r['b_sat_t']} T Rp={r['sigma_y_mpa']} MPa Preis×{r['preis_faktor']}")
+            return 0
+        if aktion == "maschinen":
+            rows = FW.maschinen(typ=args.typ or None, min_kw=args.min_kw)
+            if args.json:
+                print(json.dumps(rows, ensure_ascii=False, indent=2))
+            else:
+                if not rows:
+                    print("Noch keine Einträge in maschinen_referenzen.")
+                for r in rows:
+                    print(f"- {r['name']} ({r['hersteller']}, {r['typ']}): {r['p_kw']} kW / {r['t_nm']} Nm / {r['n_max']} 1/min")
+            return 0
+        if aktion == "aussagen":
+            rows = FW.aussagen(begriff=args.query, schwerpunkt=args.schwerpunkt or None, limit=args.limit)
+            if args.json:
+                print(json.dumps(rows, ensure_ascii=False, indent=2))
+            else:
+                for r in rows:
+                    print(f"- [{r['schwerpunkt']}] {r['text']} | Beleg: {str(r['zitat'])[:120]}")
+            return 0
+        if aktion == "graph":
+            data = FW.graph_kontext(args.query, limit=args.limit)
+            if args.json:
+                print(json.dumps(data, ensure_ascii=False, indent=2))
+            else:
+                print("Treffer:", ", ".join(f"{t['id']} ({t['typ']})" for t in data["treffer"]))
+                for nb in data["nachbarn"]:
+                    print(f"  --{nb['kante']}--> {nb['id']} [{nb['typ']}] {nb['label']}")
+            return 0
+    except Exception as exc:
+        print(f"FEHLER fachwissen: {exc}", file=sys.stderr)
+        return 1
+    return 2
 
 
 def cmd_wissen(args) -> int:
@@ -6446,6 +6515,19 @@ def build_parser() -> argparse.ArgumentParser:
     _add_ablage(s)
     _add_globals(s, json_hilfe="Ausgabe als JSON")
     s.set_defaults(fn=cmd_wissen)
+
+    s = sub.add_parser("fachwissen",
+                       help="Read-only Abfrage der E-Maschinen-Wissensdatenbank (hermes/ema_recherche)")
+    s.add_argument("aktion", choices=("status", "suche", "werkstoffe", "maschinen", "aussagen", "graph"))
+    s.add_argument("query", nargs="?", default="", help="Suchbegriff (für suche, aussagen, graph)")
+    s.add_argument("--kategorie", default="", help="Werkstoff-Kategorie (magnet, elektroblech, rotorstahl)")
+    s.add_argument("--min-temp", type=float, default=None, help="Mindest-Einsatztemperatur [°C]")
+    s.add_argument("--typ", default="", help="Maschinentyp (pmsm, ipm, synrm, asm, afm, eesm)")
+    s.add_argument("--min-kw", type=float, default=None, help="Mindestleistung [kW]")
+    s.add_argument("--schwerpunkt", default="", help="Schwerpunkt-ID (z. B. S01, S08)")
+    s.add_argument("--limit", type=int, default=8, help="Max. Treffer")
+    _add_globals(s, json_hilfe="Ausgabe als JSON")
+    s.set_defaults(fn=cmd_fachwissen)
 
     s = sub.add_parser("bericht",
                        help="Berichte nachsehen und erzeugen (Standard, Experten-Gremium, "

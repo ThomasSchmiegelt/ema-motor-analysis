@@ -22,7 +22,7 @@ from ema_report import OLLAMA_URL, DEFAULT_MODEL, DEFAULT_NUM_CTX
 _THINK_RE = re.compile(r"<think>.*?</think>", re.DOTALL)
 
 # Allowed enum codes (must match the pipeline tables + UI dropdowns)
-_LAM   = ["m250_35a", "m270_35a", "m400_50a", "m800_65a", "steel_s235", "steel_42crmo4"]
+_LAM   = ["no20", "no27", "no30", "m250_35a", "m270_35a", "m400_50a", "m800_65a", "cofe_hiperco50", "steel_s235", "steel_42crmo4"]
 # Aus der Werkstofftabelle ABGELEITET statt danebengeschrieben: eine zweite
 # Liste waere genau die Stelle, an der ein neuer Werkstoff im Schema fehlt
 # und damit fuer CLI, Parametertabelle und Browser nicht vorhanden ist.
@@ -40,7 +40,7 @@ _KAEFIG = [k for k, v in _HM.items()
 import ema_schenkelpol as _SP
 _POLBEF = list(_SP.BEFESTIGUNGEN)
 _POLGEW = list(_SP.BOLZEN_AS_MM2)
-_MAG   = ["ndfeb_n35", "ndfeb_n42", "ndfeb_n50", "ndfeb_n42sh", "ndfeb_n42uh", "ndfeb_n35eh", "ferrite"]
+_MAG   = ["ndfeb_n35", "ndfeb_n42", "ndfeb_n50", "ndfeb_n42sh", "ndfeb_n42uh", "ndfeb_n35eh", "ndfeb_n42eh", "ndfeb_n42ah", "ndfeb_n38vh", "smco_32h", "ferrite"]
 _COOL  = ["natural", "forced", "water", "oil"]
 _SHAPE = ["v", "vasym", "vv", "u", "delta", "pmasynrm", "spm", "halbach", "spoke", "bar"]
 # Maschinenart. Die Liste kommt aus ``ema_maschinenart``, damit sie nicht als
@@ -433,6 +433,10 @@ SCHEMA = {
     "rotorPosition":       {"kind": "enum", "opts": _BAUFORM, "def": ema_radien.VORGABE, "geom": True, "adv": True, "desc": "Bauform: innen=Laeufer innen (Vorgabe), aussen=Aussenlaeufer"},
     "rotorID":             {"kind": "num", "lo": 0,    "hi": 600,  "def": 0,   "geom": True, "adv": True, "desc": "Laeufer-Innendurchmesser [mm] (nur Aussenlaeufer; 0 = aus statorOD + Luftspalt)"},
     "slotWidthRatio":      {"kind": "num", "lo": 0.2,  "hi": 0.8,  "def": 0.5,  "geom": True, "adv": True, "desc": "Nutbreite / Nutteilung (Rest ist Zahn)"},
+    "slotOpeningRatio":    {"kind": "num", "lo": 0.15, "hi": 1.0,  "def": 1.0,  "geom": True, "adv": True, "desc": "Nutschlitz b0 / Nutbreite (1.0 = offen, 0.35–0.5 = halbgeschlossene Hairpin-Nut)"},
+    "toothTipMm":          {"kind": "num", "lo": 0.0,  "hi": 6.0,  "def": 0.0,  "geom": True, "adv": True, "desc": "Zahnlippen-Höhe h0+h1 [mm] (nur bei halbgeschlossener Nut)"},
+    "slotFilletMm":        {"kind": "num", "lo": 0.0,  "hi": 4.0,  "def": 0.0,  "geom": True, "adv": True, "desc": "Nutgrund-Verrundungsradius [mm]"},
+    "showLiner":           {"kind": "bool", "def": False, "geom": True, "adv": True, "desc": "Nomex-Nutisolation (Liner) in 3D-CAD & HTML darstellen"},
     # Magnetlagen und Polkontur
     "magLayers":           {"kind": "num", "lo": 2,    "hi": 4,    "def": 3,   "int": True, "geom": True, "adv": True, "desc": "Magnetlagen je Pol (nur pmasynrm)"},
     "magLayerGap":         {"kind": "num", "lo": 1,    "hi": 50,   "def": 8,    "geom": True, "adv": True, "desc": "Abstand zwischen den Magnetlagen [mm] (nur vv, pmasynrm)"},
@@ -442,6 +446,10 @@ SCHEMA = {
     "magAsym":             {"kind": "num", "lo": -60,  "hi": 60,   "def": 0,    "geom": True, "adv": True, "desc": "Asymmetrie der V-Schenkel [°], 0 = symmetrisch (nur vasym)"},
     "magTangLen":          {"kind": "num", "lo": 0,    "hi": 200,  "def": 0,    "geom": True, "adv": True, "desc": "Tangentialmagnet-Länge [mm], 0 = automatisch (nur u, delta)"},
     "magGapMm":            {"kind": "num", "lo": 0.05, "hi": 0.3,  "def": 0.1,  "geom": True, "adv": True, "desc": "Klebespalt Magnet↔Tasche je Seite [mm]"},
+    "bridgeOuterMm":       {"kind": "num", "lo": 0.0,  "hi": 5.0,  "def": 0.0,  "geom": True, "adv": True, "desc": "Außensteg Tasche→Rotorrand [mm] (0 = Standard BRIDGE_MM 1.3)"},
+    "bridgeInnerMm":       {"kind": "num", "lo": 0.0,  "hi": 6.0,  "def": 0.0,  "geom": True, "adv": True, "desc": "Mittelsteg Tasche→d-Achse [mm] (0 = Standard WAND_ACHSE_MM 1.5)"},
+    "barrierShape":        {"kind": "enum", "opts": ["obround", "contour"], "def": "obround", "geom": True, "adv": True, "desc": "Flussbarrieren-Endform: obround=Halbkreis-Langloch, contour=randparallel gestreckt"},
+    "rotorCoolHoleD":      {"kind": "num", "lo": 0.0,  "hi": 30.0, "def": 0.0,  "geom": True, "adv": True, "desc": "Axiale Rotorjoch-Kühl-/Erleichterungsbohrungen Ø [mm] (0 = aus)"},
     "struct_solver": {"kind": "enum", "opts": list(STRUKTUR_LOESER),
                       "def": "freecad", "geom": False, "adv": True,
                       "desc": "Rechensatz der Festigkeit: freecad/ccx/z88/aster"

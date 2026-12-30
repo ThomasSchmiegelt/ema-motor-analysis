@@ -22,6 +22,8 @@
     machineType: "pmsm",
     statorOD: 280, statorID: 190, rotorOD: 188.6, shaftD: 60,
     slots: 54, slotDepth: 25, slotWidthRatio: 0.5,
+    slotOpeningRatio: 1.0, toothTipMm: 0.0, slotFilletMm: 0.0, showLiner: false,
+    bridgeOuterMm: 0.0, bridgeInnerMm: 0.0, barrierShape: "obround", rotorCoolHoleD: 0.0,
     p: 3, magShape: "v", magAngle: 120, magDepthRel: 0.7,
     magWidth: 45, magThick: 6, magDist: 4, airGap: 0.7,
     magLayers: 3, magLayerGap: 8, poleArcFrac: 0.83, segPerPole: 6,
@@ -1527,15 +1529,52 @@ function _laeuferHinweisZeigen() {
     ctx.strokeStyle="#555"; ctx.lineWidth=1; ctx.stroke();
     const slots=GEOM.slots, dpx=GEOM.slotDepth*SCALE;
     const circ=2*Math.PI*rI, pitch=circ/slots, sw=pitch*GEOM.slotWidthRatio;
+    const _openR = Math.max(0.15, Math.min(1.0, GEOM.slotOpeningRatio != null ? GEOM.slotOpeningRatio : 1.0));
+    const _tipPx = Math.max(0, Math.min(6, GEOM.toothTipMm || 0)) * SCALE;
+    const _filPx = Math.max(0, Math.min(4, GEOM.slotFilletMm || 0)) * SCALE;
+    const _showLiner = !!GEOM.showLiner;
     for (let i=0;i<slots;i++) {
       ctx.save();
       ctx.rotate(i*(2*Math.PI/slots));
       if (dpx < rO-rI) {
-        ctx.fillStyle="#222"; ctx.fillRect(rI,-sw/2,dpx,sw);
-        const ins=1*SCALE, cw=sw-2*ins, layers=4, ch=(dpx-(layers+1)*ins)/layers;
+        ctx.fillStyle="#222";
+        if (_openR < 0.99 || _tipPx > 0.2 || _filPx > 0.2) {
+          const b0 = Math.max(0.8*SCALE, sw * _openR);
+          const h0 = (_openR < 0.99 || _tipPx > 0.2) ? Math.min(_tipPx, dpx * 0.25) : 0;
+          const h1 = h0 * 0.65;
+          const rf = Math.min(_filPx, sw * 0.42, Math.max(0, (dpx - h0 - h1) * 0.42));
+          ctx.beginPath();
+          ctx.moveTo(rI - 0.5, -b0/2);
+          if (h0 > 0) { ctx.lineTo(rI + h0, -b0/2); ctx.lineTo(rI + h0 + h1, -sw/2); }
+          else { ctx.lineTo(rI - 0.5, -sw/2); }
+          ctx.lineTo(rI + dpx - rf, -sw/2);
+          if (rf > 0.2) ctx.quadraticCurveTo(rI + dpx, -sw/2, rI + dpx, -sw/2 + rf);
+          ctx.lineTo(rI + dpx, sw/2 - rf);
+          if (rf > 0.2) ctx.quadraticCurveTo(rI + dpx, sw/2, rI + dpx - rf, sw/2);
+          if (h0 > 0) { ctx.lineTo(rI + h0 + h1, sw/2); ctx.lineTo(rI + h0, b0/2); ctx.lineTo(rI - 0.5, b0/2); }
+          else { ctx.lineTo(rI - 0.5, sw/2); }
+          ctx.closePath(); ctx.fill();
+        } else {
+          ctx.fillRect(rI,-sw/2,dpx,sw);
+        }
+        const _yStart = rI + ((_openR < 0.99 || _tipPx > 0.2) ? Math.min(_tipPx, dpx * 0.25) * 1.45 : 0);
+        const _dEff = Math.max(1, (rI + dpx) - _yStart);
+        const ins=1*SCALE, cw=sw-2*ins, layers=4, ch=(_dEff-(layers+1)*ins)/layers;
+        if (_showLiner && cw > 0 && _dEff > 2*ins) {
+          ctx.strokeStyle="#f3ebd3"; ctx.lineWidth=Math.max(1, 0.55*SCALE);
+          ctx.strokeRect(_yStart + 0.3, -sw/2 + 0.3, _dEff - 0.6, sw - 0.6);
+        }
         if (cw>0&&ch>0) {
           ctx.fillStyle="#b87333";
-          for (let l=0;l<layers;l++) ctx.fillRect(rI+ins+l*(ch+ins),-cw/2,ch,cw);
+          const _cr = Math.min(0.6*SCALE, ch*0.22, cw*0.22);
+          for (let l=0;l<layers;l++) {
+            const bx = _yStart + ins + l*(ch+ins), by = -cw/2;
+            if (ctx.roundRect && _cr > 0.3) {
+              ctx.beginPath(); ctx.roundRect(bx, by, ch, cw, _cr); ctx.fill();
+            } else {
+              ctx.fillRect(bx, by, ch, cw);
+            }
+          }
         }
       }
       ctx.restore();
@@ -1620,11 +1659,16 @@ function _laeuferHinweisZeigen() {
           ctx.rotate(lg.tilt);
           const L = lg.length*SCALE, r = mH/2;
           if (lg.placement === "interior") {
-            // obround pocket = magnet straight section + air end caps (flux barriers)
+            // obround or contour-extended flux barrier pocket
             ctx.fillStyle = "#11131c";
             ctx.fillRect(0, -r, L, mH);
             ctx.beginPath(); ctx.arc(0, 0, r, 0, 2*Math.PI); ctx.fill();
             ctx.beginPath(); ctx.arc(L, 0, r, 0, 2*Math.PI); ctx.fill();
+            if (GEOM.barrierShape === "contour") {
+              const _ew = Math.max(1.5, r * 1.15), _el = Math.max(1.5, mH * 0.55);
+              ctx.save(); ctx.translate(-r*0.45, 0); ctx.rotate(-0.22); ctx.fillRect(-_el, -_ew/2, _el, _ew); ctx.restore();
+              ctx.save(); ctx.translate(L + r*0.45, 0); ctx.rotate(0.22); ctx.fillRect(0, -_ew/2, _el, _ew); ctx.restore();
+            }
           }
           // magnet (rectangle); surface_flat (Halbach tile) has no pocket/caps
           ctx.fillStyle = magColor;
@@ -1633,6 +1677,20 @@ function _laeuferHinweisZeigen() {
         }
       }
       ctx.restore();
+    }
+    // Axiale Rotorjoch-Kühl-/Erleichterungsbohrungen (optional)
+    if (GEOM.rotorCoolHoleD > 0.5 && _hatMagnete()) {
+      const rch = (GEOM.rotorCoolHoleD / 2) * SCALE;
+      const pcrCh = rSh + (rO - rSh) * 0.36;
+      if (pcrCh - rch > rSh + 2*SCALE && pcrCh + rch < rO - 6*SCALE) {
+        ctx.fillStyle = "#0d0d14"; ctx.strokeStyle = "#475569"; ctx.lineWidth = 1;
+        for (let ci = 0; ci < poles; ci++) {
+          const ca = (ci + 0.5) * step;
+          ctx.beginPath();
+          ctx.arc(pcrCh * Math.cos(ca), pcrCh * Math.sin(ca), rch, 0, 2*Math.PI);
+          ctx.fill(); ctx.stroke();
+        }
+      }
     }
     // Balance-disc bolt holes (optional): symmetric, count = poles, on a pitch
     // circle (Ø/offset adjustable). Mirrors the FreeCAD + 2D-section geometry.
