@@ -107,16 +107,28 @@ def main():
          "Δp=180 mbar · 4–6 l/s · ~150–230 W", "W / mbar",
          "Eigene Nutzer-Idee (2026-12-30): Entölte Luft wird über die Hohlwelle und radiale Kanäle in der Mitten-Trennfuge der 4-Stufen-Schrägung in den Luftspalt gepumpt. Durch Fliehkraft entsteht bei 20.000 1/min gratis 180 mbar Überdruck -> symmetrische Sperrluft (1,7–2,5 m/s) bläst beölte Luft nach A- & B-Seite aus dem Luftspalt heraus. Mit Einlass-Drossel auf 4–6 l/s kostet die Coriolis-Beschleunigung nur ~152–228 W, spart aber kW-große Öl-Planschverluste und vermeidet ein magnetisch teures GFK-Spaltrohr. Geschlossener Kreislauf über Zyklon-Ölabscheider; optional als koaxiale Doppel-Lanze mit Rotor-Ölkühlung.",
          "Nutzer-Idee IK-04 × WR-06 (20261230_113128)"),
+        ("S11", "[Nutzer-Konzept IK-05] 2.5D-Stanzpaket-Gegenstrom-Kühlung & abgestufte Dual-Feed-Hohlwelle (ohne Röhrchen)", "konzept",
+         "5 Blechtypen L1–L5 · 6×(3×4 mm) Luft [72 mm²] · +9,6..17,7 kW netto", "kW / mm",
+         "Eigene Nutzer-Idee (2026-12-31, 3D-Skizze 2026-12-31_11-27-45): Keine Röhrchen oder Tieflochbohrungen im Rotorblechpaket! Stattdessen schichtweises Stanzpaketieren (wie 3D-Druck aus 0,20 mm NO20) mit 5 Blechkonturen L1–L5: L1 (z=±1,5 mm, 1,3 % Aktivlänge) mit 6 radialen 3×4-mm-Luftspeichen (72 mm² -> Δp_AB,krit=12,0 mbar, 333 W Eigenbedarf; 2×2 mm=24 mm² war laut 1D & 74,4M-FluidX3D-CFD zu eng! Mit 6×4×4 mm: −98,2 % Ölnebel im Spalt, spart +9,6..+17,7 kW netto @ 20k rpm); L2 mit 6 axialen Ø 6 mm Gegenstrom-Ölstanzlöchern auf r=71 mm (4,8 mm unter Magneten); L3/L4 mit je 3 radialen Speichenschlitzen (20° versetzt zur Luft, 0 Kreuzung); L5 als End-Deckbleche. Querbohrungen nur in der abgestuften Hohlwelle (Mittenabsatz Ø 24 mm für einseitig verschlossenes, axial verstellbares Sperrluft-Rohr mit Doppel-FKM-O-Ring); ergänzt um getrennte A-/B-Ölabsaugung und A-/B-Entlüftung.",
+         "Nutzer-Idee IK-05 × WR-07 (20261230_113128, Skill blechpaket-kanal-kuehlung)"),
     ]
-    # Eigenen Weißraum-Konzeptknoten IK-04 im Graph verankern
+    # Eigenen Weißraum-Konzeptknoten IK-04 & IK-05 im Graph verankern
     con.execute(
         "INSERT OR REPLACE INTO knoten (id, typ, label, ref_id, titel, jahr, meta) VALUES (?,?,?,?,?,?,?)",
         ("BEG:SperrluftAirCurtain", "begriff", "Hohlwellen-Sperrluft (Air Curtain)", "IK-04",
          "Hohlwellen-Sperrluftvorhang (Centrifugal Air Curtain) gegen Luftspalt-Ölverluste", 2026,
          json.dumps({"syn": ["sperrluft", "air curtain", "air purge", "centrifugal purge", "ik-04", "zyklon-entöler"], "sp": "S30"}, ensure_ascii=False)),
     )
+    con.execute(
+        "INSERT OR REPLACE INTO knoten (id, typ, label, ref_id, titel, jahr, meta) VALUES (?,?,?,?,?,?,?)",
+        ("BEG:BlechpaketKanal25D", "begriff", "2.5D-Stanzpaket-Kühlkanäle (Dual-Feed)", "IK-05",
+         "Gestanzte Gegenstrom-Öl- & Sperrluftkanäle im Blechpaket mit abgestufter Hohlwelle (L1–L5, ohne Röhrchen)", 2026,
+         json.dumps({"syn": ["stanzpaket", "blechpaket kanal", "gegenstrom rotor", "dual-feed hohlwelle", "ik-05", "wr-07", "schichtbleche"], "sp": "S11"}, ensure_ascii=False)),
+    )
     for tgt, ktyp in (("SCH:S30", "gehoert_zu"), ("SCH:S11", "beeinflusst"), ("SCH:S12", "beeinflusst"), ("PROB:PF03", "problemfeld")):
         con.execute("INSERT OR IGNORE INTO kanten VALUES (?,?,?,?)", ("BEG:SperrluftAirCurtain", tgt, ktyp, 1.5))
+    for tgt, ktyp in (("SCH:S11", "gehoert_zu"), ("SCH:S17", "beeinflusst"), ("SCH:S12", "beeinflusst"), ("SCH:S30", "beeinflusst"), ("BEG:SperrluftAirCurtain", "erweitert"), ("PROB:PF03", "problemfeld")):
+        con.execute("INSERT OR IGNORE INTO kanten VALUES (?,?,?,?)", ("BEG:BlechpaketKanal25D", tgt, ktyp, 1.6))
     for sp_id, text, typ, wert, einh, zitat, qart in aussagen:
         existing = con.execute("SELECT id FROM aussagen WHERE text=?", (text,)).fetchone()
         if existing:
