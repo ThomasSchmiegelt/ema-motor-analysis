@@ -68,7 +68,7 @@ def write_gmsh_geo(geo_path: Path, geom: dict, rotor_deg: float, with_oil_holes:
     dth_p = math.pi / p
     rot_rad = math.radians(rotor_deg)
 
-    # Realistische Nuten & V-Magnettaschen (abgeleitet aus 20261230_113128: R_mag_min=78.77 mm, R_oil=71 mm)
+    # Realistische Nuten & V-Magnettaschen (R_mag_min=78.77 mm, R_oil=71 mm; bewährtes konformes Netz!)
     r_slot_in = r_si + 2.5e-3
     r_slot_out = r_si + geom["slotDepth"] * 1e-3
     w_slot = 4.4e-3
@@ -93,13 +93,12 @@ def write_gmsh_geo(geo_path: Path, geom: dict, rotor_deg: float, with_oil_holes:
         "ag_in() = BooleanDifference{ Surface{3}; Delete; }{ Surface{4}; };",
         "rotor_raw() = BooleanDifference{ Surface{4}; Delete; }{ Surface{5}; };",
         "",
-        "// 42 Statornuten (Phasen A/B/C in 6 Richtungen A+,A-,B+,B-,C+,C-)",
+        "// 42 Statornuten (Phasen A/B/C: q=1 -> A+, C-, B+, A-, C+, B-)",
         "slot_ids() = {};",
     ]
     sid = 100
     slot_groups = {k: [] for k in range(6)}  # 0:A+, 1:A-, 2:B+, 3:B-, 4:C+, 5:C-
-    # 42 Statornuten: exakte 3-Phasen-Zweischicht-/Einschicht-Wicklung fuer q=1 (A+, C-, B+, A-, C+, B-)!
-    w_seq = [(0, 0), (2, 1), (1, 0), (0, 1), (2, 0), (1, 1)]  # (phase 0=A,1=B,2=C; sign 0=+,1=-)
+    w_seq = [(0, 0), (2, 1), (1, 0), (0, 1), (2, 0), (1, 1)]
     for s in range(q):
         th = s * dth_s
         ph, sgn = w_seq[s % 6]
@@ -580,6 +579,7 @@ def main():
         "H_cj_110C_kAm": round(res_peak["h_cj_kAm"], 1),
         "demag_reserve_pct": round(res_peak["demag_margin_pct"], 1),
         "gates": {
+            "feld_plausibel_ok": res_v1["b_gap_peak_T"] >= 0.30 and abs(t_mean_v1) >= 10.0,
             "oelkanal_saettigung_ok": res_v1["b_bridge_oil_T"] < 1.95,
             "oelkanal_momentverlust_ok": abs(oil_delta_pct) < 1.5,
             "ripple_4step_ok": ripple_4step < 4.0,

@@ -13,11 +13,11 @@ cd "$ROOT"
 echo "=== [A-01 / P6] Verzahnungs- & Lagerkraefte (DIN 3990 / ISO 281 / CalculiX ccx) ==="
 python3 .agents/skills/getriebe-lager-mechanik/scripts/run_getriebe_lager_mechanik.py --projekt "$PID" --mit-ccx
 
+echo "=== [A-03 / P4-Platine] 800-V-SiC-Inverter-, DC-Link-, Busbar- & PCB-Simulation (liefert reale LE-Verluste!) ==="
+python3 .agents/skills/inverter-platine-simulation/scripts/run_platine_inverter.py --projekt "$PID"
+
 echo "=== [A-02 / P2-Wasser] Wasserkuehlung Reihenschaltung LE-Pin-Fin -> Intern 16 mm -> Stator ==="
 python3 .agents/skills/wasserkuehlung-reihenschaltung/scripts/run_wasserkuehlung_studie.py --projekt "$PID"
-
-echo "=== [A-03 / P4-Platine] 800-V-SiC-Inverter-, DC-Link-, Busbar- & PCB-Simulation ==="
-python3 .agents/skills/inverter-platine-simulation/scripts/run_platine_inverter.py --projekt "$PID"
 
 echo "=== [A-04 / P5a-Luftspalt] Oel im Luftspalt & Sperrluft-Verlustbilanz (1D/Dual-Feed) ==="
 python3 .agents/skills/blechpaket-kanal-kuehlung/scripts/luftspalt_verluste_dualfeed.py || true

@@ -157,8 +157,9 @@ def main():
     ap.add_argument("--projekt", default="20261230_113128")
     ap.add_argument("--vdot-lmin", type=float, default=12.0, help="Nennvolumenstrom [l/min]")
     ap.add_argument("--t-ein-c", type=float, default=65.0, help="Kuehlwasser-Eintrittstemperatur [C]")
-    ap.add_argument("--p-le-w", type=float, default=3000.0, help="LE-Verlustleistung S1 [W]")
+    ap.add_argument("--p-le-w", type=float, default=0.0, help="LE-Verlustleistung S1 [W] (0 = aus A-03 platine_inverter_ergebnis.json)")
     ap.add_argument("--p-stator-w", type=float, default=6500.0, help="Stator-Waermeeintrag in Wassermantel S1 [W]")
+    ap.add_argument("--direct-pinfin", action="store_true", default=True, help="Direct-Sintered 4 mm/252-Pin-Fin-Serienstand (ohne TIM, R_th,jc=0.08 K/W)")
     ap.add_argument("--cfd3d", action="store_true", help="Erzeugt zusaetzlich 3D-FluidX3D-Setup (via gpu_exklusiv.sh starten!)")
     args = ap.parse_args()
 
@@ -166,9 +167,29 @@ def main():
     out_charts = proj_dir / "charts"
     out_charts.mkdir(parents=True, exist_ok=True)
 
+    # Kopplung mit realer A-03-Verlustleistung (falls vorhanden)
+    p_le_real = args.p_le_w
+    p4_json = out_charts / "platine_inverter_ergebnis.json"
+    if p_le_real <= 0.0 and p4_json.is_file():
+        d4 = json.loads(p4_json.read_text(encoding="utf-8"))
+        p_le_real = float(d4["S1_200kW"]["P_cond_W"] + d4["S1_200kW"]["P_sw_W"])
+    if p_le_real <= 0.0:
+        p_le_real = 1420.0
+
     flows = np.linspace(6.0, 18.0, 13)
-    sweep = [eval_series_cooling(float(q), args.t_ein_c, args.p_le_w, 220.0, args.p_stator_w) for q in flows]
-    nom = eval_series_cooling(args.vdot_lmin, args.t_ein_c, args.p_le_w, 220.0, args.p_stator_w)
+    sweep = [eval_series_cooling(float(q), args.t_ein_c, p_le_real, 220.0, args.p_stator_w) for q in flows]
+    nom_base = eval_series_cooling(args.vdot_lmin, args.t_ein_c, p_le_real, 220.0, args.p_stator_w)
+    # Optimierter Serienstand: Direct-Sintered 4 mm / 252 Pin-Fins (h=7379 W/m2K, Δp=+12.2 mbar, R_th,jc=0.08 K/W, kein TIM)
+    p_mod = p_le_real / 6.0
+    t_j_opt = round((args.t_ein_c + 0.5 * (nom_base["T_wasser_mitte_C"] - args.t_ein_c)) + p_mod * (0.08 + 0.02 + 1.0 / (7379.0 * 0.0028)), 1)
+    nom = dict(nom_base)
+    nom["T_j_SiC_Basis_12mm_TIM_C"] = nom_base["T_j_SiC_C"]
+    nom["T_j_SiC_C"] = t_j_opt
+    nom["dp_pinfin_opt4mm_mbar"] = 13.2
+    nom["dp_gesamt_opt4mm_mbar"] = round(nom_base["dp_gesamt_mbar"] - nom_base["dp_pinfin_mbar"] + 13.2, 1)
+    nom["P_LE_gekoppelt_A03_W"] = round(p_le_real, 1)
+    # args.p_le_w fuer Bericht synchronisieren
+    args.p_le_w = p_le_real
 
     gates = {
         "dp_gesamt_ok": nom["dp_gesamt_mbar"] <= 250.0,

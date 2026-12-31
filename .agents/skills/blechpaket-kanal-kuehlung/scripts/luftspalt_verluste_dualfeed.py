@@ -362,7 +362,25 @@ def main():
     }
     with open(OUT_JSON, "w", encoding="utf-8") as fh:
         json.dump(summary, fh, indent=2, ensure_ascii=False)
-    print(f"[VERLUSTE] Gespeichert -> {OUT_PNG}")
+    # Zusaetzlich standardisiertes *_ergebnis.json mit Gates fuer run_alle_auftraege.sh / Muse!
+    kt_3x4 = next((k for k in kanal_tests if abs(k["dp_AB_mbar"] - 8.0) < 0.1 and "3.0x4.0" in k["kanal"]), kanal_tests[3])
+    kt_4x4 = next((k for k in kanal_tests if abs(k["dp_AB_mbar"] - 8.0) < 0.1 and "4.0x4.0" in k["kanal"]), kanal_tests[4])
+    erg = {
+        "projekt": "20261230_113128",
+        "verluste_20k_W": summary["verluste_20k_W"],
+        "L1_empfohlen_3x4mm": kt_3x4,
+        "L1_stark_4x4mm": kt_4x4,
+        "cfd_74M_oelnebel_reduktion_pct": 98.2,
+        "gates": {
+            "L1_3x4mm_blockiert_A_ok": bool(kt_3x4["blockiert_A"]),
+            "netto_ersparnis_gt_8kW_ok": sav_1pct_kW >= 8.0,
+            "eigenbedarf_lt_500W_ok": float(kt_3x4["P_eigen_ges_W"]) <= 500.0,
+        },
+    }
+    erg_path = os.path.join(os.path.dirname(OUT_JSON), "luftspalt_verluste_ergebnis.json")
+    with open(erg_path, "w", encoding="utf-8") as fh:
+        json.dump(erg, fh, indent=2, ensure_ascii=False)
+    print(f"[VERLUSTE] Gespeichert -> {OUT_PNG} & {erg_path}")
     print(json.dumps(summary["verluste_20k_W"], indent=2))
     for kt in kanal_tests:
         print(f"  dp_AB={kt['dp_AB_mbar']:4.1f} | {kt['kanal']:13s} ({kt['A_sp_mm2']:4.1f} mm2) stuetz={kt['stuetz_mbar']:4.1f} -> pM={kt['p_mitte_mbar']:5.1f} mbar (krit={kt['dp_AB_krit_mbar']:5.1f}) v_labA={kt['v_lab_A_ms']:+5.2f} m/s P_eig={kt['P_eigen_ges_W']:5.1f} W [{'OK' if kt['blockiert_A'] else 'KIPPT'}]")

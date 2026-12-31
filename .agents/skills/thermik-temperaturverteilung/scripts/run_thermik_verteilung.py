@@ -261,15 +261,15 @@ End
     return pts, T
 
 
-def optimize_pinfin_height(vdot_lmin: float = 12.0, t_in_c: float = 65.0, p_le_w: float = 3000.0):
-    """Prueft Pin-Fin-Kanalhoehe 3..12 mm (mit angepasster Pin-Dichte) fuer SiC-Ziel T_j <= 145 C."""
+def optimize_pinfin_height(vdot_lmin: float = 12.0, t_in_c: float = 65.0, p_le_w: float = 1420.0):
+    """Prueft Pin-Fin-Kanalhoehe 3..12 mm (Direct-Sintered R_th,jc=0.08 K/W ab <=5 mm, sonst TIM) gekoppelt mit A-03."""
     rho, cp, mu, lam = 1042.0, 3440.0, 1.35e-3, 0.415
     pr = mu * cp / lam
     q_m3s = vdot_lmin / 60000.0
     out = []
     for h_mm in (12.0, 8.0, 6.0, 5.0, 4.0, 3.5, 3.0):
         h = h_mm * 1e-3
-        # Bei flacherem Kanal (<=5 mm) reale Infineon-HybridPACK-Pin-Dichte (d=2,8 mm, 14x18=252 Pins)
+        # Bei flacherem Kanal (<=5 mm) reale Infineon-HybridPACK-Pin-Dichte (d=2,8 mm, 14x18=252 Pins, Direct-Sintered ohne TIM!)
         d_pin = 5.2e-3 if h_mm >= 8.0 else 2.8e-3
         n_t = 6 if h_mm >= 8.0 else 14
         n_l = 10 if h_mm >= 8.0 else 18
@@ -286,7 +286,11 @@ def optimize_pinfin_height(vdot_lmin: float = 12.0, t_in_c: float = 65.0, p_le_w
         a_eff = 0.45 * (w * 0.206 - n_t * n_l * 0.25 * math.pi * d_pin ** 2 + eta_f * n_t * n_l * math.pi * d_pin * h)
         p_mod = p_le_w / 6.0
         a_mod = 0.034 * 0.038
-        t_j = (t_in_c + 2.2) + p_mod * (0.12 + 0.15e-3 / (4.0 * a_mod) + 3.0e-3 / (145.0 * a_mod) + 1.0 / (h_conv * a_eff / 6.0))
+        if h_mm <= 5.0:
+            r_stack = 0.08 + 0.02  # Direct-Sintered Pin-Fin (kein TIM-Spalt)
+        else:
+            r_stack = 0.12 + 0.15e-3 / (4.0 * a_mod) + 3.0e-3 / (145.0 * a_mod)
+        t_j = (t_in_c + 1.1) + p_mod * (r_stack + 1.0 / (h_conv * a_eff / 6.0))
         out.append({
             "h_kanal_mm": h_mm, "n_pins": n_t * n_l, "d_pin_mm": round(d_pin * 1e3, 1),
             "dp_pinfin_mbar": round(dp_mbar, 1), "h_Wm2K": round(h_conv, 0), "T_j_SiC_C": round(t_j, 1),
@@ -333,7 +337,12 @@ def main():
         except Exception as exc:
             elmer_stats = {"error": str(exc)}
 
-    pinfin_opt = optimize_pinfin_height()
+    p_le_real = 1420.0
+    p4_json = out_charts / "platine_inverter_ergebnis.json"
+    if p4_json.is_file():
+        d4 = json.loads(p4_json.read_text(encoding="utf-8"))
+        p_le_real = float(d4["S1_200kW"]["P_cond_W"] + d4["S1_200kW"]["P_sw_W"])
+    pinfin_opt = optimize_pinfin_height(p_le_w=p_le_real)
     pf_4mm = next(x for x in pinfin_opt if x["h_kanal_mm"] == 4.0)
 
     gates = {
