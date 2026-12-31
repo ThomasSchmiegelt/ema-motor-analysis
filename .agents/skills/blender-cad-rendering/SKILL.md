@@ -35,6 +35,15 @@ Ubuntu-Blender `4.0.2` bringt **weder OpenImageDenoise (OIDN) noch OptiX** mit (
    - Schrauben (10.9 brüniert): `(0.10, 0.11, 0.14)`, `metallic=0.90`, `roughness=0.30`.
    - NdFeB-Magnete N/S: gedämpftes Oxidrot `(0.58, 0.11, 0.09)` / Kobaltblau `(0.10, 0.24, 0.56)`, `metallic=0.35`, `roughness=0.32`.
 
+## 5. Innenteile ungeschnitten & transparentes Gehäuse bei Öl-/Strömungs-Videos
+
+- **Keine rotierenden oder tragenden Innenteile schneiden!** Bei Explosions-/Schnittansichten darf nur das **äußere Gehäuse** per `cut_x=True` geöffnet werden (`Housing_*`, `EndShield_*`, `LE_CoolerHousing`, `LE_TopCover`, `Gearbox_Housing_A`, `Gearbox_Cover_A` inkl. deren Schrauben). `Rotor`, `Shaft`, `Air_Tube`, `Carrier`, `Sun`, `Planets`, `Pins` bleiben **vollständig ungeschnitten**.
+- **Strömungs- & Ölverteilungs-Videos:** Das gesamte Gehäuse **ungeschnitten** belassen und mit **`make_transparent_housing_mat()`** (`Mix(Transparent, Glossy)` über `LayerWeight(Facing)` **mit `LightPath.Is Camera Ray`-Bypass** — **niemals** `Transmission=1.0`!) darstellen. Verdeckende Statoren/Hohlräder ebenfalls dezent transluzent einfärben.
+- **Performance-Pflicht bei Partikel-/Tropfen-Meshes (`emission_sampling = 'NONE'`):** Sobald hunderte Öltropfen mit `Emission Strength > 0` gerendert werden, **muss** `mat.cycles.emission_sampling = 'NONE'` gesetzt sein (in `cad_blender_utils.py` bereits eingebaut), sonst landen zehntausende Mesh-Lights im Cycles Light Tree und bremsen die RTX 3090 um **5–10×** aus! Tropfen/Kernstrahlen/Ölsumpf außerdem **solid** glänzend statt transparent halten.
+- **`bmesh`-Falle bei Tropfen-Batches:** Nach `bmesh.ops.create_uvsphere(...)` **immer** `ret["verts"]` verwenden — **niemals** `bm.verts[-N:]`, sonst bleiben unskalierte 2-Meter-Kugeln um die Kamera stehen und verlangsamen Cycles um `>12×`! Bei Flüssigkeits-Isoflächen aus VTK (`oil_%04d.stl`) `flat_z_thresh=1.01` und `angle_deg=60.0` setzen, damit runde Tropfen glatt bleiben.
+- **Sichtfenster-Regel (Planetengetriebe):** Wenn der Träger ungeschnitten bleibt, `Gearbox_Carrier` leicht transluzent (`base_alpha=0.11, rim_alpha=0.50`) einfärben und mit `lens=38 mm` von schräg-vorn (`(-0.02, -0.62, 0.08)`) filmen, damit Sonne, alle 4 Planeten, Spritzstrahlen, Ölfilm und Sumpf komplett im Bild liegen.
+- **Ölmenge realistisch zeigen (`6 l/min` Trockensumpf):** Nicht nur wenige Kügelchen rendern, sondern Kombination aus (1) konischen Spritzfächern in die Zahneingriffe, (2) dichter Tröpfchenwolke (≥ 600 Tropfen in zwei Größen/Zonen), (3) umlaufendem Ölfilm an der Hohlrad-Innenwand und (4) seichtem ATF-Sumpf mit aktivem Abfluss in die Absaugtasche (`make_oil_film_mat()`).
+
 ## Wiederverwendbares Modul
 
 [cad_blender_utils.py](file:///home/cae/cae_projekte/hermes/ai-workspace/.agents/skills/blender-cad-rendering/scripts/cad_blender_utils.py) stellt bereit:
@@ -42,6 +51,7 @@ Ubuntu-Blender `4.0.2` bringt **weder OpenImageDenoise (OIDN) noch OptiX** mit (
 - `setup_studio_world_and_lights(scene, floor_z=-0.245)`
 - `sharpen_cad_mesh(obj, angle_deg=22.0, force_flat=False, flat_z_thresh=0.88)`
 - `import_cad_stl(path, name, mat, cut_x=False, angle_deg=22.0, force_flat=False, double_scale_check=True)`
+- `make_transparent_housing_mat()` & `make_transparent_alu_mat()` & `make_oil_film_mat()` (rauschfreie Durchsicht als Plexiglas oder satin-metallisches „transparentes Aluminium“ & Ölfilme ohne Kaustiken)
 - `make_industrial_mats()`
 - `encode_mp4(frame_dir, out_mp4, fps=16, crf=18)`
 

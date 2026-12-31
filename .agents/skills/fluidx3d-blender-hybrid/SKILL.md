@@ -65,6 +65,15 @@ venv/bin/python cae_cli.py luftspalt --from-project <pid> --projekt <pid> \
 - **Browser:** Tab `🌀 FluidX3D` → *„Luftspalt-Strömung & Ölnebel“* → Checkbox *„Gesamte Statorlänge (Full-HD-Video)“*
 - **Ausgaben:** `charts/fx3d_luftspalt_video.mp4` (`1920×1080`, `24 fps`), `charts/fx3d_luftspalt_oelnebel.gif`, `charts/fx3d_luftspalt_feld.png`, `charts/fx3d_luftspalt_kennwerte.png`.
 
+### C) Planetengetriebe-Ölverteilung 3D-Hybrid (FluidX3D → VTK → Transparentes Plexiglas-Blender)
+```bash
+bash .agents/skills/sperrluft-luftspalt-studie/scripts/gpu_exklusiv.sh \
+  python3 .agents/skills/getriebe-oelverteilung-cfd/scripts/run_getriebe_fluidx3d_blender.py \
+    --projekt 20261230_113128 --bilder 36 --schritte 120 --samples-video 160 --samples-hero 512
+```
+- **Eigene Arbeitskopie:** `~/fluidx3d_cae_getriebe3d` (`256×256×72`, `1,25 mm/Zelle`, `4×` radiale Spritzdüsen + Sumpf + Absaugung).
+- **Pflicht-Kombination mit `blender-cad-rendering`:** Alle Bauteile **ungeschnitten**, Gehäuse als rauschfreies Plexiglas (`LightPath.Is Camera Ray`-Bypass), `flat_z_thresh=1.01` für runde VTK-Öl-STLs (`oil_%04d.stl`), `emission_sampling='NONE'` bei emittierenden Öl-/Partikel-Shadern, und `ret["verts"]` statt `bm.verts[-N:]` bei `bmesh.ops.create_uvsphere()`.
+
 ---
 
 ## 3. Kritische Praxisfallen & empirisch gemessene Fixes (NICHT vergessen!)

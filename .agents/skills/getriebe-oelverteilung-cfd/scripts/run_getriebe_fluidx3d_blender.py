@@ -1,0 +1,551 @@
+#!/usr/bin/env python3
+"""
+Echte 2-Stufen-Oelsimulation fuer das integrierte koaxiale Planetengetriebe (i=5,0):
+  Stufe 1 (Physik): FluidX3D OpenCL-LBM (FP16S, SURFACE + SUBGRID + VOLUME_FORCE +
+                    EQUILIBRIUM_BOUNDARIES, 1-Zeilen TYPE_E|TYPE_F Dauerstrahl-Fix in
+                    dedizierter Arbeitskopie ~/fluidx3d_cae_getriebe3d)
+                    -> kompakte phi_%04d.bin + kennwerte.json
+  Stufe 2 (Netz):   VTK (vtkFlyingEdges3D + vtkWindowedSincPolyDataFilter)
+                    -> volumenbewahrend geglaettete oil_%04d.stl (0,00 mm CAD-Offset)
+  Stufe 3 (Render): Blender 4 Cycles CUDA (cad_blender_utils.py, transparentes
+                    Plexiglas-Gehaeuse, ungeschnittene Innenteile, bmesh split_edges,
+                    ohne OIDN -> hohe Samples!)
+                    -> getriebe_fluidx3d_blender_3d.mp4 + getriebe_fluidx3d_blender_hero.png
+
+Aufruf (VRAM-sicher ueber gpu_exklusiv.sh!):
+  bash .agents/skills/sperrluft-luftspalt-studie/scripts/gpu_exklusiv.sh \
+    python3 .agents/skills/getriebe-oelverteilung-cfd/scripts/run_getriebe_fluidx3d_blender.py \
+      --projekt 20261230_113128 --bilder 36 --schritte 120 --samples-video 160 --samples-hero 512
+"""
+
+import argparse
+import json
+import math
+import os
+import shutil
+import struct
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+import numpy as np
+
+
+def read_stl_tris(path: Path):
+    """Liest binaeres STL -> (normals, v0, v1, v2) als float32-Arrays."""
+    with open(path, "rb") as f:
+        f.read(80)
+        n = struct.unpack("<I", f.read(4))[0]
+        raw = np.fromfile(f, dtype=np.dtype([
+            ("n", "<f4", (3,)), ("v0", "<f4", (3,)), ("v1", "<f4", (3,)), ("v2", "<f4", (3,)), ("a", "<u2")
+        ]), count=n)
+    return raw
+
+
+def write_merged_stl(paths, out_path: Path):
+    chunks = [read_stl_tris(Path(p)) for p in paths]
+    total = sum(len(c) for c in chunks)
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    with open(out_path, "wb") as f:
+        f.write(b"FluidX3D gearbox obstacle STL".ljust(80, b"\x00"))
+        f.write(struct.pack("<I", total))
+        for c in chunks:
+            f.write(c.tobytes())
+    print(f"[STL] {out_path.name}: {total} Dreiecke aus {len(paths)} Teilen")
+    return total
+
+
+def write_setup_cpp(fx_dir: Path, out_raw: Path, cfg: dict):
+    nx, ny, nz = cfg["nx"], cfg["ny"], cfg["nz"]
+    cell = cfg["cell_mm"]
+    bx, by, bz = cfg["bx"], cfg["by"], cfg["bz"]
+    n_bilder = cfg["n_bilder"]
+    schritte = cfg["schritte"]
+
+    # 4 radiale Eingriffs-Spritzduesen (45/135/225/315 deg) in der Getriebemitte (z=259 mm)
+    nozzles_cpp = []
+    for deg in (45.0, 135.0, 225.0, 315.0):
+        a = math.radians(deg)
+        r_noz = 122.0
+        ox_mm = r_noz * math.cos(a)
+        oy_mm = r_noz * math.sin(a)
+        oz_mm = 259.0
+        dx, dy, dz = -math.cos(a), -math.sin(a), 0.0
+        ox = (ox_mm - bx) / cell
+        oy = (oy_mm - by) / cell
+        oz = (oz_mm - bz) / cell
+        nozzles_cpp.append(f"{{{ox:.4f}f, {oy:.4f}f, {oz:.4f}f, {dx:.6f}f, {dy:.6f}f, {dz:.6f}f}}")
+
+    cpp = f"""// ALTERED SOURCE VERSION of FluidX3D (ProjectPhysX) — erzeugt von run_getriebe_fluidx3d_blender.py
+// Lizenz FluidX3D: nicht kommerziell, nicht militaerisch, kein KI-Training auf dem Quelltext;
+// geaenderte Fassungen (setup.cpp + 1-Zeilen-Inflow TYPE_E|TYPE_F in kernel.cpp) werden offengelegt.
+
+#include "setup.hpp"
+#include <cstdio>
+#include <cmath>
+#include <vector>
+#include <fstream>
+
+struct NozzleSpec {{ float ox, oy, oz, dx, dy, dz; }};
+
+void main_setup() {{
+    const uint  Nx       = {nx}u;
+    const uint  Ny       = {ny}u;
+    const uint  Nz       = {nz}u;
+    const float CELL_MM  = {cell:.6f}f;
+    const float BOX_MIN_X= {bx:.4f}f;
+    const float BOX_MIN_Y= {by:.4f}f;
+    const float BOX_MIN_Z= {bz:.4f}f;
+    const float SI_RHO   = 845.0f;      // Low-Visc ATF @ 80 C [kg/m^3]
+    const float SI_NU    = 0.0000080f;  // 8 cSt [m^2/s]
+    const float SI_SIGMA = 0.029f;      // [N/m]
+    const float SI_G     = 9.81f;       // [m/s^2] nach +Y (FreeCAD Y=+200 ist UNTEN!)
+    const float SI_U     = 12.43f;      // Duesenstrahl-Geschwindigkeit [m/s] (A-05)
+    const float D_NOZ_MM = 6.2f;        // aufgeloeste Kern-Oeffnung (~5 Zellen bei 1,25 mm)
+    const float LBM_U    = 0.085f;
+    const ulong N_BILDER = {n_bilder}ull;
+    const ulong SCHRITTE = {schritte}ull;
+    const string STL     = "../stl/gearbox_active.stl";
+    const string AUS     = "{out_raw}";
+
+    const NozzleSpec nozzles[4] = {{ {", ".join(nozzles_cpp)} }};
+
+    units.set_m_kg_s(1.0f/(0.001f*CELL_MM), LBM_U, 1.0f, 1.0f, SI_U, SI_RHO);
+    const float lbm_nu    = fmaxf(0.004f, units.nu(SI_NU));
+    const float lbm_f     = units.f(SI_RHO, SI_G);
+    const float lbm_sigma = units.sigma(SI_SIGMA);
+
+    printf("\\nFX3D_STAGE:Gitter %ux%ux%u (%.3f mm/Zelle, 4 Duesen)\\n", Nx, Ny, Nz, CELL_MM);
+    fflush(stdout);
+
+    // Schwerkraft +Y (FreeCAD +Y = unten!), plus leichter Umfangs-Drall ueber Startfeld
+    LBM lbm(Nx, Ny, Nz, lbm_nu, 0.0f, +lbm_f, 0.0f, lbm_sigma);
+
+    const float3 versatz = float3(-BOX_MIN_X/CELL_MM, -BOX_MIN_Y/CELL_MM, -BOX_MIN_Z/CELL_MM);
+    Mesh* netz = read_stl(get_exe_path()+STL, 1.0f/CELL_MM, float3x3(1.0f), versatz);
+    lbm.voxelize_mesh_on_device(netz, TYPE_S);
+
+    const float r_loch = 0.5f * D_NOZ_MM / CELL_MM;
+    const float r_wand = r_loch + 1.8f;
+    const float cx = -BOX_MIN_X / CELL_MM;
+    const float cy = -BOX_MIN_Y / CELL_MM;
+    const float r_outer = 138.0f / CELL_MM;   // Hohlrad-Aussenwand haelt Oel im Getriebekaeftig!
+    const float r_film  = 128.0f / CELL_MM;   // duenner Anfangs-Oelfilm + Sumpf!
+    const float y_sump  = (106.0f - BOX_MIN_Y) / CELL_MM;
+
+    parallel_for(lbm.get_N(), [&](ulong n) {{
+        uint x=0u, y=0u, z=0u; lbm.coordinates(n, x, y, z);
+        const float dx_c = (float)x - cx;
+        const float dy_c = (float)y - cy;
+        const float rr_c = sqrtf(dx_c*dx_c + dy_c*dy_c);
+
+        // Domain-Raender fest, nur unten im 3. Absaugstutzen offen (TYPE_E)
+        if(x==0u||x==Nx-1u||y==0u||z==0u||z==Nz-1u) {{ lbm.flags[n] = TYPE_S; return; }}
+        if(y>=Ny-2u) {{
+            if(fabsf(dx_c) < 16.0f/CELL_MM && z > 10u && z < Nz-10u) {{
+                lbm.flags[n] = TYPE_E;
+                lbm.u.y[n]   = 0.025f;
+            }} else {{
+                lbm.flags[n] = TYPE_S;
+            }}
+            return;
+        }}
+        // Aeussere zylindrische Gehaeuse-/Hohlradwand (Oel bleibt im Gehaeuse!)
+        if(rr_c >= r_outer) {{
+            // Oeffnung nach unten in den 3. Trockensumpf
+            if((float)y > (120.0f - BOX_MIN_Y)/CELL_MM && fabsf(dx_c) < 28.0f/CELL_MM) {{
+                // offen lassen -> Abfluss in Sumpf!
+            }} else {{
+                lbm.flags[n] = TYPE_S; return;
+            }}
+        }}
+        if(lbm.flags[n]&TYPE_S) return;
+
+        // 4 kontinuierliche Spritzduesen (TYPE_E | TYPE_F Dauerstrahl!)
+        for(int k=0; k<4; k++) {{
+            const NozzleSpec& nz_k = nozzles[k];
+            const float px = (float)x - nz_k.ox;
+            const float py = (float)y - nz_k.oy;
+            const float pz = (float)z - nz_k.oz;
+            const float s_back = -(px*nz_k.dx + py*nz_k.dy + pz*nz_k.dz);
+            const float qx = px + s_back*nz_k.dx;
+            const float qy = py + s_back*nz_k.dy;
+            const float qz = pz + s_back*nz_k.dz;
+            const float rr = sqrtf(qx*qx + qy*qy + qz*qz);
+            if(s_back >= 0.0f && s_back <= 5.5f && rr >= r_loch && rr <= r_wand) {{
+                lbm.flags[n] = TYPE_S; return;
+            }}
+            if(s_back >= 4.5f && s_back <= 6.0f && rr < r_loch) {{
+                lbm.flags[n] = TYPE_S; return;
+            }}
+            if(s_back >= 1.0f && s_back <= 4.3f && rr < r_loch) {{
+                lbm.flags[n] = TYPE_E | TYPE_F;
+                lbm.phi[n]   = 1.0f;
+                lbm.rho[n]   = 1.0f;
+                lbm.u.x[n]   = LBM_U * nz_k.dx;
+                lbm.u.y[n]   = LBM_U * nz_k.dy;
+                lbm.u.z[n]   = LBM_U * nz_k.dz;
+                return;
+            }}
+            if(s_back >= -2.5f && s_back < 1.0f && rr < r_loch) {{
+                lbm.flags[n] = TYPE_F;
+                lbm.phi[n]   = 1.0f;
+                lbm.u.x[n]   = LBM_U * nz_k.dx;
+                lbm.u.y[n]   = LBM_U * nz_k.dy;
+                lbm.u.z[n]   = LBM_U * nz_k.dz;
+                return;
+            }}
+        }}
+
+        // Realistischer Anfangs-ATF-Oelfilm an Hohlrad-Innenwand + seichter Oelsumpf unten!
+        if((float)y >= y_sump && rr_c < r_outer && z > 8u && z < Nz-8u) {{
+            lbm.flags[n] = TYPE_F;
+            lbm.phi[n]   = 1.0f;
+            lbm.u.x[n]   = 0.015f; // leichter Traeger-Mitnahmedrall
+            return;
+        }}
+        if(rr_c >= r_film && rr_c < r_outer && z > 10u && z < Nz-10u) {{
+            lbm.flags[n] = TYPE_F;
+            lbm.phi[n]   = 1.0f;
+            const float inv = 1.0f / fmaxf(rr_c, 1.0f);
+            lbm.u.x[n]   = -0.045f * dy_c * inv; // Umfangs-Zentrifugalfilm!
+            lbm.u.y[n]   = +0.045f * dx_c * inv;
+            return;
+        }}
+    }});
+
+    lbm.run(0u);
+    lbm.flags.read_from_device();
+
+    ulong n_fest = 0ull;
+    for(ulong n=0ull; n<lbm.get_N(); n++) if(lbm.flags[n]&TYPE_S) n_fest++;
+
+    std::ofstream kw(AUS + "/kennwerte.json");
+    kw << "{{\\"reihe\\":[";
+    const double mm3 = (double)CELL_MM*(double)CELL_MM*(double)CELL_MM;
+    Clock uhr;
+    std::vector<unsigned char> phi_box;
+
+    for(ulong k=0ull; k<=N_BILDER; k++) {{
+        if(k > 0ull) lbm.run(SCHRITTE);
+        lbm.phi.read_from_device();
+        lbm.flags.read_from_device();
+
+        double oel = 0.0; ulong nass = 0ull, haft = 0ull;
+        uint x0 = Nx, y0 = Ny, z0 = Nz, x1 = 0u, y1 = 0u, z1 = 0u;
+        for(uint z=0u; z<Nz; z++) {{
+            for(uint y=0u; y<Ny; y++) {{
+                for(uint x=0u; x<Nx; x++) {{
+                    const ulong n = lbm.index(x, y, z);
+                    if(lbm.flags[n]&TYPE_S) continue;
+                    const float p = lbm.phi[n];
+                    if(p <= 0.02f) continue;
+                    oel += (double)p;
+                    if(x<x0) x0=x; if(x>x1) x1=x;
+                    if(y<y0) y0=y; if(y>y1) y1=y;
+                    if(z<z0) z0=z; if(z>z1) z1=z;
+                    if(p > 0.5f) {{
+                        nass++;
+                        if(x>0u && x<Nx-1u && y>0u && y<Ny-1u && z>0u && z<Nz-1u) {{
+                            if((lbm.flags[lbm.index(x-1u,y,z)]&TYPE_S)||(lbm.flags[lbm.index(x+1u,y,z)]&TYPE_S)||
+                               (lbm.flags[lbm.index(x,y-1u,z)]&TYPE_S)||(lbm.flags[lbm.index(x,y+1u,z)]&TYPE_S)||
+                               (lbm.flags[lbm.index(x,y,z-1u)]&TYPE_S)||(lbm.flags[lbm.index(x,y,z+1u)]&TYPE_S)) haft++;
+                        }}
+                    }}
+                }}
+            }}
+        }}
+
+        char fn[512];
+        snprintf(fn, sizeof(fn), "%s/phi_%04lu.bin", AUS.c_str(), (unsigned long)k);
+        if(FILE* fp = fopen(fn, "wb")) {{
+            uint hdr[6] = {{0u, 0u, 0u, 0u, 0u, 0u}};
+            if(x0<=x1 && y0<=y1 && z0<=z1) {{
+                const uint bx0 = (x0>=2u)?x0-2u:0u, by0=(y0>=2u)?y0-2u:0u, bz0=(z0>=2u)?z0-2u:0u;
+                const uint bx1 = (x1+2u<Nx)?x1+2u:Nx-1u, by1=(y1+2u<Ny)?y1+2u:Ny-1u, bz1=(z1+2u<Nz)?z1+2u:Nz-1u;
+                const uint sx=bx1-bx0+1u, sy=by1-by0+1u, sz=bz1-bz0+1u;
+                hdr[0]=bx0; hdr[1]=by0; hdr[2]=bz0; hdr[3]=sx; hdr[4]=sy; hdr[5]=sz;
+                fwrite(hdr, sizeof(uint), 6, fp);
+                phi_box.resize((size_t)sx*(size_t)sy*(size_t)sz);
+                size_t ptr=0;
+                for(uint z=bz0; z<=bz1; z++)
+                    for(uint y=by0; y<=by1; y++)
+                        for(uint x=bx0; x<=bx1; x++) {{
+                            const ulong n = lbm.index(x, y, z);
+                            const float p = (lbm.flags[n]&TYPE_S) ? 0.0f : lbm.phi[n];
+                            phi_box[ptr++] = (unsigned char)fminf(255.0f, fmaxf(0.0f, p*255.0f));
+                        }}
+                fwrite(phi_box.data(), 1, phi_box.size(), fp);
+            }} else {{
+                fwrite(hdr, sizeof(uint), 6, fp);
+            }}
+            fclose(fp);
+        }}
+
+        kw << (k>0ull?",":"") << "{{\\"bild\\":" << k
+           << ",\\"t_ms\\":" << 1000.0f*units.si_t(k*SCHRITTE)
+           << ",\\"oel_ml\\":" << (oel*mm3*0.001)
+           << ",\\"nass\\":" << nass << ",\\"am_zahn\\":" << haft << "}}";
+        kw << std::flush;
+        printf("\\nFX3D_STEP:%lu/%lu (oel=%.1f mL)\\n", (unsigned long)k, (unsigned long)N_BILDER, oel*mm3*0.001);
+        fflush(stdout);
+    }}
+
+    const double sek = uhr.stop();
+    const double mlups = (double)lbm.get_N()*(double)(N_BILDER*SCHRITTE)/sek/1.0e6;
+    kw << "],\\"nx\\":" << Nx << ",\\"ny\\":" << Ny << ",\\"nz\\":" << Nz
+       << ",\\"zelle_mm\\":" << CELL_MM << ",\\"zellen\\":" << lbm.get_N()
+       << ",\\"fest\\":" << n_fest << ",\\"sekunden\\":" << sek
+       << ",\\"mlups\\":" << mlups << ",\\"t_ende_ms\\":" << 1000.0f*units.si_t(N_BILDER*SCHRITTE)
+       << ",\\"re\\":" << units.si_Re(0.001f*D_NOZ_MM, SI_U, SI_NU)
+       << ",\\"we\\":" << units.si_We(0.001f*D_NOZ_MM, SI_U, SI_RHO, SI_SIGMA)
+       << "}}";
+    kw.close();
+    printf("\\nFX3D_STAGE:fertig: %.1f s, %.0f MLUPS\\nFX3D_DONE\\n", sek, mlups);
+    fflush(stdout);
+}}
+"""
+    (fx_dir / "src" / "setup.cpp").write_text(cpp, encoding="utf-8")
+
+
+def phi_to_vtk_stls(raw_dir: Path, stl_dir: Path, cfg: dict):
+    import vtk
+    from vtk.util import numpy_support
+    from scipy.ndimage import gaussian_filter
+
+    stl_dir.mkdir(parents=True, exist_ok=True)
+    cell = cfg["cell_mm"]
+    bx, by, bz = cfg["bx"], cfg["by"], cfg["bz"]
+    bins = sorted(raw_dir.glob("phi_*.bin"))
+    t0 = time.time()
+    n_ok = 0
+    for bf in bins:
+        out_stl = stl_dir / bf.name.replace("phi_", "oil_").replace(".bin", ".stl")
+        with open(bf, "rb") as f:
+            hdr = struct.unpack("<6I", f.read(24))
+            x0, y0, z0, sx, sy, sz = hdr
+            if sx == 0 or sy == 0 or sz == 0:
+                continue
+            buf = np.frombuffer(f.read(sx * sy * sz), dtype=np.uint8).astype(np.float32) / 255.0
+        vol = buf.reshape((sz, sy, sx))
+        vol = gaussian_filter(vol, sigma=0.55)
+
+        img = vtk.vtkImageData()
+        img.SetDimensions(sx, sy, sz)
+        img.SetSpacing(cell, cell, cell)
+        img.SetOrigin(bx + (x0 + 0.5) * cell, by + (y0 + 0.5) * cell, bz + (z0 + 0.5) * cell)
+        arr = numpy_support.numpy_to_vtk(vol.ravel(order="C"), deep=True, array_type=vtk.VTK_FLOAT)
+        img.GetPointData().SetScalars(arr)
+
+        fe = vtk.vtkFlyingEdges3D()
+        fe.SetInputData(img)
+        fe.SetValue(0, 0.35)
+        fe.ComputeNormalsOff()
+        fe.Update()
+        if fe.GetOutput().GetNumberOfCells() == 0:
+            continue
+
+        sm = vtk.vtkWindowedSincPolyDataFilter()
+        sm.SetInputConnection(fe.GetOutputPort())
+        sm.SetNumberOfIterations(14)
+        sm.SetPassBand(0.12)
+        sm.NonManifoldSmoothingOn()
+        sm.NormalizeCoordinatesOn()
+        sm.Update()
+
+        w = vtk.vtkSTLWriter()
+        w.SetFileName(str(out_stl))
+        w.SetFileTypeToBinary()
+        w.SetInputConnection(sm.GetOutputPort())
+        w.Write()
+        n_ok += 1
+    print(f"[VTK] {n_ok}/{len(bins)} Isoflaechen-STLs in {time.time()-t0:.1f} s -> {stl_dir}")
+    return n_ok
+
+
+def write_blender_script(path: Path):
+    code = r'''
+import json, math, os, sys
+from pathlib import Path
+import bpy
+from mathutils import Vector
+
+SKILL_SCRIPTS = "/home/cae/cae_projekte/hermes/ai-workspace/.agents/skills/blender-cad-rendering/scripts"
+if SKILL_SCRIPTS not in sys.path:
+    sys.path.insert(0, SKILL_SCRIPTS)
+
+from cad_blender_utils import (
+    configure_cycles_no_oidn,
+    setup_studio_world_and_lights,
+    make_industrial_mats,
+    make_transparent_housing_mat,
+    make_transparent_alu_mat,
+    make_mat,
+    import_cad_stl,
+    encode_mp4,
+)
+
+argv = sys.argv[sys.argv.index("--") + 1:]
+housing_stl_dir = argv[0]
+oil_stl_dir = argv[1]
+out_charts = argv[2]
+samples_vid = int(argv[3])
+samples_hero = int(argv[4])
+housing_style = argv[5] if len(argv) > 5 else "alu"
+
+bpy.ops.wm.read_factory_settings(use_empty=True)
+scene = bpy.context.scene
+configure_cycles_no_oidn(scene, samples=samples_vid, adaptive_threshold=0.012, res_x=1280, res_y=720)
+scene.cycles.transparent_max_bounces = 8
+scene.cycles.max_bounces = 6
+scene.cycles.diffuse_bounces = 2
+scene.cycles.glossy_bounces = 3
+setup_studio_world_and_lights(scene, floor_z=-0.245)
+
+M = make_industrial_mats()
+if housing_style == "alu":
+    MAT_GLASS_HSG = make_transparent_alu_mat("TransAluHousing", base_alpha=0.040, rim_alpha=0.40, rough=0.24, blend=0.26)
+    MAT_GLASS_COV = make_transparent_alu_mat("TransAluCover",   base_alpha=0.030, rim_alpha=0.34, rough=0.24, blend=0.24)
+else:
+    MAT_GLASS_HSG = make_transparent_housing_mat("GlassHousing", tint=(0.78, 0.88, 0.98), base_alpha=0.025, rim_alpha=0.22, rough=0.06, blend=0.20)
+    MAT_GLASS_COV = make_transparent_housing_mat("GlassCover",   tint=(0.74, 0.85, 0.96), base_alpha=0.020, rim_alpha=0.20, rough=0.06, blend=0.18)
+MAT_RING_TR    = make_transparent_alu_mat("RingTransl",    base_alpha=0.060, rim_alpha=0.36, rough=0.18, blend=0.24)
+MAT_CARRIER_TR = make_transparent_alu_mat("CarrierTransl", base_alpha=0.110, rim_alpha=0.50, rough=0.22, blend=0.26)
+MAT_OIL_LBM    = make_mat("OilATF_FluidX3D", (0.86, 0.36, 0.02), metal=0.08, rough=0.04, coat=1.0, emit=0.14)
+
+# Alle Bauteile 100 % UNGESCHNITTEN; Gehaeuse/Ring/Traeger transparent!
+import_cad_stl(os.path.join(housing_stl_dir, "Gearbox_Housing_A.stl"),   "HousingGlass", MAT_GLASS_HSG, cut_x=False, angle_deg=22.0)
+import_cad_stl(os.path.join(housing_stl_dir, "Gearbox_Cover_A.stl"),     "CoverGlass",   MAT_GLASS_COV, cut_x=False, angle_deg=22.0)
+import_cad_stl(os.path.join(housing_stl_dir, "Gearbox_RingGear.stl"),    "RingTransl",   MAT_RING_TR,   cut_x=False, angle_deg=22.0)
+import_cad_stl(os.path.join(housing_stl_dir, "Gearbox_OilJet.stl"),      "OilJet",       M["brass"],    cut_x=False, angle_deg=22.0)
+import_cad_stl(os.path.join(housing_stl_dir, "Gearbox_OutputSeal.stl"),  "OutputSeal",   M["orange"],   cut_x=False, angle_deg=22.0)
+import_cad_stl(os.path.join(housing_stl_dir, "Gearbox_Bolts_All.stl"),   "Bolts",        M["bolt"],     cut_x=False, angle_deg=20.0)
+import_cad_stl(os.path.join(housing_stl_dir, "Sump_SuctionManifold.stl"),"Suction",      M["alu_dark"], cut_x=False, angle_deg=22.0)
+import_cad_stl(os.path.join(housing_stl_dir, "Shaft_Stepped_12.stl"),    "Shaft",        M["steel"],    cut_x=False, angle_deg=22.0)
+import_cad_stl(os.path.join(housing_stl_dir, "Air_Tube_5.stl"),          "AirTube",      M["air_blue"], cut_x=False, angle_deg=22.0)
+
+sun     = import_cad_stl(os.path.join(housing_stl_dir, "Gearbox_Sun.stl"),           "Sun",     M["steel"],    cut_x=False, angle_deg=22.0)
+carrier = import_cad_stl(os.path.join(housing_stl_dir, "Gearbox_Carrier.stl"),       "Carrier", MAT_CARRIER_TR, cut_x=False, angle_deg=20.0)
+planets = import_cad_stl(os.path.join(housing_stl_dir, "Gearbox_Planets.stl"),       "Planets", M["steel"],    cut_x=False, angle_deg=22.0)
+pins    = import_cad_stl(os.path.join(housing_stl_dir, "Gearbox_Pins_Bearings.stl"), "Pins",    M["brass"],    cut_x=False, angle_deg=22.0)
+
+cam_data = bpy.data.cameras.new("Cam")
+cam_data.lens = 38.0
+cam_obj = bpy.data.objects.new("Cam", cam_data)
+scene.collection.objects.link(cam_obj)
+scene.camera = cam_obj
+tgt = Vector((0.258, 0.0, -0.025))
+cam_obj.location = Vector((-0.02, -0.62, 0.08))
+cam_obj.rotation_euler = (tgt - cam_obj.location).to_track_quat("-Z", "Y").to_euler()
+
+oil_files = sorted(Path(oil_stl_dir).glob("oil_*.stl"))
+frame_dir = os.path.join(out_charts, "_frames_fx3d_gearbox")
+os.makedirs(frame_dir, exist_ok=True)
+for old in Path(frame_dir).glob("f_*.png"):
+    old.unlink()
+
+oil_obj = None
+for i, ofp in enumerate(oil_files):
+    if oil_obj is not None:
+        old_me = oil_obj.data
+        bpy.data.objects.remove(oil_obj, do_unlink=True)
+        bpy.data.meshes.remove(old_me)
+    oil_obj = import_cad_stl(str(ofp), "FluidX3D_Oil", MAT_OIL_LBM, cut_x=False, angle_deg=60.0, flat_z_thresh=1.01)
+    th_car = math.radians(i * 4.5)
+    th_sun = th_car * 5.0
+    sun.rotation_euler     = (math.radians(-90.0), th_sun, math.radians(-90.0))
+    carrier.rotation_euler = (math.radians(-90.0), th_car, math.radians(-90.0))
+    planets.rotation_euler = (math.radians(-90.0), th_car, math.radians(-90.0))
+    pins.rotation_euler    = (math.radians(-90.0), th_car, math.radians(-90.0))
+
+    fp = os.path.join(frame_dir, f"f_{i:03d}.png")
+    scene.render.filepath = fp
+    bpy.ops.render.render(write_still=True)
+
+    if i == min(len(oil_files) - 1, max(0, int(len(oil_files) * 0.72))):
+        # Hero-Standbild in Full-HD @ 512 spp aus voll entwickelter FluidX3D-Stroemung!
+        scene.render.resolution_x = 1920
+        scene.render.resolution_y = 1080
+        scene.cycles.samples = samples_hero
+        scene.cycles.adaptive_threshold = 0.008
+        hero_png = os.path.join(out_charts, f"getriebe_oelverteilung_3d_{housing_style}_still.png")
+        scene.render.filepath = hero_png
+        bpy.ops.render.render(write_still=True)
+        print(f"[HERO] OK -> {hero_png}")
+        scene.render.resolution_x = 1280
+        scene.render.resolution_y = 720
+        scene.cycles.samples = samples_vid
+        scene.cycles.adaptive_threshold = 0.012
+
+encode_mp4(frame_dir, os.path.join(out_charts, f"getriebe_oelverteilung_3d_{housing_style}.mp4"), fps=14, crf=18)
+'''
+    path.write_text(code, encoding="utf-8")
+
+
+def main():
+    ap = argparse.ArgumentParser(description="Echte 2-Stufen-Oelsimulation: FluidX3D -> VTK -> Blender 4 Cycles CUDA")
+    ap.add_argument("--projekt", default="20261230_113128")
+    ap.add_argument("--fx-dir", default=str(Path.home() / "fluidx3d_cae_getriebe3d"))
+    ap.add_argument("--bilder", type=int, default=36)
+    ap.add_argument("--schritte", type=int, default=120)
+    ap.add_argument("--samples-video", type=int, default=160)
+    ap.add_argument("--samples-hero", type=int, default=512)
+    ap.add_argument("--housing-style", choices=["alu", "glass"], default="alu", help="Gehaeuse-Optik: 'alu' (transparentes Aluminium) oder 'glass' (Plexiglas)")
+    ap.add_argument("--skip-lbm", action="store_true")
+    args = ap.parse_args()
+
+    proj = Path.home() / "cae_projekte" / args.projekt
+    housing_stl_dir = proj / "cad_gehaeuse" / "stls"
+    out_charts = proj / "charts"
+    cfd_dir = proj / "cfd_getriebe_oel"
+    raw_dir = cfd_dir / "raw"
+    oil_stl_dir = cfd_dir / "oil_stls"
+    fx_dir = Path(args.fx_dir)
+    raw_dir.mkdir(parents=True, exist_ok=True)
+    out_charts.mkdir(parents=True, exist_ok=True)
+
+    cfg = {
+        "nx": 256, "ny": 256, "nz": 72,
+        "cell_mm": 1.25,
+        "bx": -160.0, "by": -160.0, "bz": 214.0,
+        "n_bilder": args.bilder, "schritte": args.schritte,
+    }
+
+    if not args.skip_lbm:
+        # 1) Reales CAD-Hindernis-STL zusammenbauen
+        merged = fx_dir / "stl" / "gearbox_active.stl"
+        write_merged_stl([
+            housing_stl_dir / "Gearbox_Sun.stl",
+            housing_stl_dir / "Gearbox_Planets.stl",
+        ], merged)
+
+        # 2) Alte Raw-Dateien leeren, setup.cpp schreiben, kompilieren & GPU-LBM starten
+        for f in raw_dir.glob("phi_*.bin"):
+            f.unlink()
+        write_setup_cpp(fx_dir, raw_dir, cfg)
+        print("[FX3D] Kompiliere ~/fluidx3d_cae_getriebe3d ...")
+        subprocess.run(["bash", "make.sh"], cwd=str(fx_dir), check=True)
+        print("[FX3D] Starte FluidX3D OpenCL-LBM (RTX 3090) ...")
+        subprocess.run([str(fx_dir / "bin" / "FluidX3D")], cwd=str(fx_dir / "bin"), check=True)
+
+    # 3) VTK Isoflaechen-Extraktion (0,00 mm Offset!)
+    n_oil = phi_to_vtk_stls(raw_dir, oil_stl_dir, cfg)
+    if n_oil == 0:
+        raise RuntimeError("Keine VTK-Oel-STLs erzeugt!")
+
+    # 4) Photorealistisches Blender 4 Cycles CUDA Rendering im transparenten Plexiglas-Gehaeuse!
+    bscript = cfd_dir / "render_fx3d_gearbox_blender.py"
+    write_blender_script(bscript)
+    print("[BLENDER] Rendere FluidX3D-Oel + transparentes Plexiglas-Getriebe ...")
+    subprocess.run([
+        "blender", "-b", "-P", str(bscript), "--",
+        str(housing_stl_dir), str(oil_stl_dir), str(out_charts),
+        str(args.samples_video), str(args.samples_hero), args.housing_style,
+    ], check=True)
+
+    print("[FERTIG] FluidX3D + VTK + Blender 4 Cycles CUDA erfolgreich abgeschlossen!")
+
+
+if __name__ == "__main__":
+    main()

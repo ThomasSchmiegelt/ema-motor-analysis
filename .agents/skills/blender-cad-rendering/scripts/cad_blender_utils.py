@@ -115,6 +115,122 @@ def make_mat(name, col, metal=0.88, rough=0.28, coat=0.0, coat_rough=0.14, emit=
     if emit > 0.0 and "Emission Color" in b.inputs:
         b.inputs["Emission Color"].default_value = (*col, 1.0)
         b.inputs["Emission Strength"].default_value = emit
+        # Pflicht fuer Partikel/Tropfen: verhindert 30.000+ Mesh-Lights im Cycles Light Tree (5-10x schneller!)
+        if hasattr(m, "cycles") and hasattr(m.cycles, "emission_sampling"):
+            m.cycles.emission_sampling = "NONE"
+    return m
+
+
+def make_transparent_housing_mat(
+    name: str,
+    tint=(0.76, 0.84, 0.94),
+    base_alpha: float = 0.08,
+    rim_alpha: float = 0.52,
+    rough: float = 0.14,
+    blend: float = 0.28,
+):
+    """
+    Rauschfreies transparentes Inspektionsgehaeuse (Polycarbonat/Glas) fuer Cycles OHNE OIDN.
+    Nutzt Mix(Transparent, Glossy) via LayerWeight(Facing) statt Transmission ->
+    scharfe Rippen-/Flanschkonturen, keine Kaustik-Fireflies, volle Durchsicht!
+    """
+    m = bpy.data.materials.new(name)
+    m.use_nodes = True
+    nt = m.node_tree
+    nt.nodes.clear()
+
+    out = nt.nodes.new("ShaderNodeOutputMaterial")
+    mix = nt.nodes.new("ShaderNodeMixShader")
+    trans = nt.nodes.new("ShaderNodeBsdfTransparent")
+    trans.inputs["Color"].default_value = (*tint, 1.0)
+    glossy = nt.nodes.new("ShaderNodeBsdfGlossy")
+    glossy.inputs["Color"].default_value = (min(1.0, tint[0] + 0.16), min(1.0, tint[1] + 0.14), min(1.0, tint[2] + 0.06), 1.0)
+    glossy.inputs["Roughness"].default_value = rough
+
+    lw = nt.nodes.new("ShaderNodeLayerWeight")
+    lw.inputs["Blend"].default_value = blend
+    ramp = nt.nodes.new("ShaderNodeMapRange")
+    ramp.inputs["From Min"].default_value = 0.0
+    ramp.inputs["From Max"].default_value = 1.0
+    ramp.inputs["To Min"].default_value = base_alpha
+    ramp.inputs["To Max"].default_value = rim_alpha
+    ramp.clamp = True
+
+    nt.links.new(lw.outputs["Facing"], ramp.inputs["Value"])
+    nt.links.new(ramp.outputs["Result"], mix.inputs["Fac"])
+    nt.links.new(trans.outputs["BSDF"], mix.inputs[1])
+    nt.links.new(glossy.outputs["BSDF"], mix.inputs[2])
+
+    # Turbo-Bypass: NUR Kamerastrahlen sehen Fresnel-Spiegelung; Schatten-/Bounce-Strahlen
+    # gehen direkt durch reines Transparent(1,1,1) -> 20x schneller & keine dunklen Schatten!
+    lp = nt.nodes.new("ShaderNodeLightPath")
+    trans_pass = nt.nodes.new("ShaderNodeBsdfTransparent")
+    trans_pass.inputs["Color"].default_value = (1.0, 1.0, 1.0, 1.0)
+    cam_mix = nt.nodes.new("ShaderNodeMixShader")
+    nt.links.new(lp.outputs["Is Camera Ray"], cam_mix.inputs["Fac"])
+    nt.links.new(trans_pass.outputs["BSDF"], cam_mix.inputs[1])
+    nt.links.new(mix.outputs["Shader"], cam_mix.inputs[2])
+    nt.links.new(cam_mix.outputs["Shader"], out.inputs["Surface"])
+    return m
+
+
+def make_transparent_alu_mat(
+    name: str = "TransparentAlu",
+    base_alpha: float = 0.045,
+    rim_alpha: float = 0.44,
+    rough: float = 0.24,
+    blend: float = 0.28,
+):
+    """
+    „Transparentes Aluminium" (satin-metallischer Roentgen-/Ghost-Alu-Look fuer CAD-Inspektionen):
+    neutrales Silbergrau, seidenmatter Metall-Glanz auf Rippen/Flanschen, klare Durchsicht
+    auf Stahl/Kupfer/Bernstein-Oel — rausch- & kaustikfrei durch LightPath-Bypass!
+    """
+    return make_transparent_housing_mat(
+        name=name,
+        tint=(0.74, 0.77, 0.81),
+        base_alpha=base_alpha,
+        rim_alpha=rim_alpha,
+        rough=rough,
+        blend=blend,
+    )
+
+
+def make_oil_film_mat(name: str, col=(0.94, 0.56, 0.06), alpha: float = 0.55, emit: float = 0.35):
+    """Halbtransparentes Bernstein-ATF-Oel fuer Spritzkegel, Oelfilm & Sumpfpuddle (firefly-arm)."""
+    m = bpy.data.materials.new(name)
+    m.use_nodes = True
+    nt = m.node_tree
+    nt.nodes.clear()
+
+    out = nt.nodes.new("ShaderNodeOutputMaterial")
+    mix = nt.nodes.new("ShaderNodeMixShader")
+    trans = nt.nodes.new("ShaderNodeBsdfTransparent")
+    trans.inputs["Color"].default_value = (1.0, 0.80, 0.38, 1.0)
+    bsdf = nt.nodes.new("ShaderNodeBsdfPrincipled")
+    bsdf.inputs["Base Color"].default_value = (*col, 1.0)
+    bsdf.inputs["Metallic"].default_value = 0.05
+    bsdf.inputs["Roughness"].default_value = 0.09
+    if "Coat Weight" in bsdf.inputs:
+        bsdf.inputs["Coat Weight"].default_value = 0.85
+    if emit > 0.0 and "Emission Color" in bsdf.inputs:
+        bsdf.inputs["Emission Color"].default_value = (*col, 1.0)
+        bsdf.inputs["Emission Strength"].default_value = emit
+        if hasattr(m, "cycles") and hasattr(m.cycles, "emission_sampling"):
+            m.cycles.emission_sampling = "NONE"
+
+    mix.inputs["Fac"].default_value = alpha
+    nt.links.new(trans.outputs["BSDF"], mix.inputs[1])
+    nt.links.new(bsdf.outputs["BSDF"], mix.inputs[2])
+
+    lp = nt.nodes.new("ShaderNodeLightPath")
+    trans_pass = nt.nodes.new("ShaderNodeBsdfTransparent")
+    trans_pass.inputs["Color"].default_value = (1.0, 1.0, 1.0, 1.0)
+    cam_mix = nt.nodes.new("ShaderNodeMixShader")
+    nt.links.new(lp.outputs["Is Camera Ray"], cam_mix.inputs["Fac"])
+    nt.links.new(trans_pass.outputs["BSDF"], cam_mix.inputs[1])
+    nt.links.new(mix.outputs["Shader"], cam_mix.inputs[2])
+    nt.links.new(cam_mix.outputs["Shader"], out.inputs["Surface"])
     return m
 
 
