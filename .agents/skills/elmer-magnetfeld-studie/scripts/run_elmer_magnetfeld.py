@@ -233,6 +233,7 @@ def write_elmer_sif(sif_path: Path, case_dir: Path, geom: dict, mag_angles: list
         '  Simulation Type = "Steady State"',
         "  Steady State Max Iterations = 1",
         '  Post File = "field.vtu"',
+        "  Binary Output = Logical False",
         "End",
         "",
         "Constants",

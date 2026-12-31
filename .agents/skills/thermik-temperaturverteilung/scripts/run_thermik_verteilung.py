@@ -152,6 +152,7 @@ Simulation
   Simulation Type = "Steady State"
   Steady State Max Iterations = 1
   Post File = "temp2d.vtu"
+  Binary Output = Logical False
 End
 Equation 1
   Active Solvers(1) = 1
