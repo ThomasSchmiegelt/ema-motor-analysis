@@ -169,14 +169,12 @@ def write_gmsh_geo(geo_path: Path, geom: dict, rotor_deg: float, with_oil_holes:
 
     # Aeusserer Rand (Dirichlet A_z = 0)
     lines.append("outer_b() = Boundary{ Surface{stator_iron()}; };")
-    lines.append(f"outer_ext() = Curve In BoundingBox {{-r_so-1e-3, -r_so-1e-3, -1, r_so+1e-3, r_so+1e-3, 1}};")
-    # Sauberer selektiver Aussenrand ueber Abstand r_so
     lines.append("outer_ring() = {};")
     lines.append("For i In {0:#outer_b()-1}")
-    lines.append("  bb() = BoundingBox Curve{outer_b(i)};")
-    lines.append("  rm = Sqrt(((bb(0)+bb(3))/2)^2 + ((bb(1)+bb(4))/2)^2);")
+    lines.append("  cid = Abs(outer_b(i));")
+    lines.append("  bb() = BoundingBox Curve{cid};")
     lines.append("  If (Abs(bb(0)) > r_so*0.95 || Abs(bb(3)) > r_so*0.95 || Abs(bb(1)) > r_so*0.95 || Abs(bb(4)) > r_so*0.95)")
-    lines.append("    outer_ring() += {outer_b(i)};")
+    lines.append("    outer_ring() += {cid};")
     lines.append("  EndIf")
     lines.append("EndFor")
     lines.append('Physical Curve("OuterBoundary", 101) = {outer_ring()};')
