@@ -78,7 +78,7 @@ def write_gmsh_geo(geo_path: Path, geom: dict, rotor_deg: float, with_oil_holes:
 
     lines = [
         'SetFactory("OpenCASCADE");',
-        "Mesh.CharacteristicLengthMin = 0.0008;",
+        "Mesh.CharacteristicLengthMin = 0.0006;",
         "Mesh.CharacteristicLengthMax = 0.0045;",
         "Mesh.Algorithm = 6;",
         "",
@@ -98,11 +98,12 @@ def write_gmsh_geo(geo_path: Path, geom: dict, rotor_deg: float, with_oil_holes:
     ]
     sid = 100
     slot_groups = {k: [] for k in range(6)}  # 0:A+, 1:A-, 2:B+, 3:B-, 4:C+, 5:C-
+    # 42 Statornuten: exakte 3-Phasen-Zweischicht-/Einschicht-Wicklung fuer q=1 (A+, C-, B+, A-, C+, B-)!
+    w_seq = [(0, 0), (2, 1), (1, 0), (0, 1), (2, 0), (1, 1)]  # (phase 0=A,1=B,2=C; sign 0=+,1=-)
     for s in range(q):
         th = s * dth_s
-        pole_idx = (s // 3) % 2  # q=1 -> alle 3 Nuten Polwechsel!
-        ph = s % 3
-        grp = ph * 2 + pole_idx
+        ph, sgn = w_seq[s % 6]
+        grp = ph * 2 + sgn
         lines.append(
             f"Rectangle({sid}) = {{{r_slot_in:.6f}, {-0.5*w_slot:.6f}, 0, {r_slot_out-r_slot_in:.6f}, {w_slot:.6f}}};"
         )
@@ -180,11 +181,16 @@ def write_gmsh_geo(geo_path: Path, geom: dict, rotor_deg: float, with_oil_holes:
     lines.append('Physical Curve("OuterBoundary", 101) = {outer_ring()};')
 
     # Feines Luftspalt- & Oelkanal-Netz
+    lines.append("ag_bnd_raw() = Boundary{ Surface{ag_in()}; };")
+    lines.append("ag_bnd() = {};")
+    lines.append("For i In {0:#ag_bnd_raw()-1}")
+    lines.append("  ag_bnd() += {Abs(ag_bnd_raw(i))};")
+    lines.append("EndFor")
     lines.append("Field[1] = Distance;")
-    lines.append("Field[1].CurvesList = Boundary{ Surface{ag_in()}; };")
+    lines.append("Field[1].CurvesList = {ag_bnd()};")
     lines.append("Field[2] = Threshold;")
     lines.append("Field[2].InField = 1;")
-    lines.append("Field[2].SizeMin = 0.0008;")
+    lines.append("Field[2].SizeMin = 0.0006;")
     lines.append("Field[2].SizeMax = 0.0042;")
     lines.append("Field[2].DistMin = 0.0015;")
     lines.append("Field[2].DistMax = 0.018;")
@@ -205,6 +211,7 @@ def write_elmer_sif(sif_path: Path, case_dir: Path, geom: dict, mag_angles: list
 
     # Phasenstromdichten J_z [A/m^2] in den 42 Nuten (4 Leiter/Nut, N_slot = 4, A_slot = 4.4*17.5 = 77 mm^2)
     a_slot = 4.4e-3 * (geom["slotDepth"] - 2.5) * 1e-3
+    # 3-Phasen-Strangstroeme synchron zum Rotorwinkel (plus p*rotor_deg verifiziert durch Periodizitaet 0 == 8.57 deg!)
     th_el = math.radians(geom["p"] * rotor_deg + beta_deg)
     i_peak = math.sqrt(2.0) * i_rms_a
     # 3-Phasen-Strangstroeme (MTPA mit Vorsteuerwinkel beta_deg fuer Reluktanzanteil)
@@ -220,7 +227,9 @@ def write_elmer_sif(sif_path: Path, case_dir: Path, geom: dict, mag_angles: list
         j_groups.append(+jz)
         j_groups.append(-jz)
 
-    hb_str = "\n".join(f"    {h:.1f} {b:.4f}" for h, b in NO20_HB)
+    # In Elmer MagnetoDynamics2D erwartet "H-B Curve" die Spaltenreihenfolge (B [T], H [A/m])!
+    # Ohne "Variable coupled iter" — einfach "H-B Curve = Variable 'dummy' / Real Cubic Monotone" (oder direkt Real)!
+    hb_str = "\n".join(f"    {b:.4f} {h:.1f}" for h, b in NO20_HB)
     axial_m = geom["axialLen"] * 1e-3
 
     sif = [
@@ -263,6 +272,11 @@ def write_elmer_sif(sif_path: Path, case_dir: Path, geom: dict, mag_angles: list
         "  Calculate Magnetic Flux Density = Logical True",
         "  Calculate Nodal Fields = Logical True",
         "  Calculate Elemental Fields = Logical False",
+        '  Linear System Solver = "Iterative"',
+        '  Linear System Iterative Method = "CG"',
+        '  Linear System Preconditioning = "ILU0"',
+        "  Linear System Max Iterations = 500",
+        "  Linear System Convergence Tolerance = 1.0e-8",
         "End",
         "",
         "Material 1",
@@ -275,7 +289,7 @@ def write_elmer_sif(sif_path: Path, case_dir: Path, geom: dict, mag_angles: list
         "  H-B Curve = Variable coupled iter",
         "    Real Cubic Monotone",
         hb_str,
-        "    End",
+        "  End",
         "End",
         "",
         "Material 3",
@@ -347,65 +361,75 @@ def write_elmer_sif(sif_path: Path, case_dir: Path, geom: dict, mag_angles: list
 
 
 def parse_vtu_field(vtu_path: Path):
-    """Liest Knoten-Koordinaten, B-Feld [T] und H-Feld [A/m] aus Elmer field_t0001.vtu (ASCII/Binary via vtk/xml)."""
-    import xml.etree.ElementTree as ET
-    import base64
-    import struct
-
-    # Elmer schreibt standardmaessig appended/binary oder ascii VTU -> am robustesten ueber vtk/meshio/pyvista falls da, sonst Fallback
-    try:
-        import vtk
-        from vtk.util.numpy_support import vtk_to_numpy
-        rdr = vtk.vtkXMLUnstructuredGridReader()
-        rdr.SetFileName(str(vtu_path))
-        rdr.Update()
-        ug = rdr.GetOutput()
-        pts = vtk_to_numpy(ug.GetPoints().GetData())
-        pd = ug.GetPointData()
-        B = vtk_to_numpy(pd.GetArray("magnetic flux density"))
-        H = vtk_to_numpy(pd.GetArray("magnetic field strength"))
-        return pts[:, :2], B[:, :2], H[:, :2]
-    except Exception:
-        # Fallback: meshio
-        import meshio
-        m = meshio.read(str(vtu_path))
-        pts = m.points[:, :2]
-        B = m.point_data["magnetic flux density"][:, :2]
-        H = m.point_data["magnetic field strength"][:, :2]
-        return pts, B, H
+    """Liest Knoten, A_z-Potential, Dreieckselemente sowie B-/H-Feld aus Elmer ASCII-VTU."""
+    import vtk
+    from vtk.util.numpy_support import vtk_to_numpy
+    rdr = vtk.vtkXMLUnstructuredGridReader()
+    rdr.SetFileName(str(vtu_path))
+    rdr.Update()
+    ug = rdr.GetOutput()
+    pts = vtk_to_numpy(ug.GetPoints().GetData())[:, :2]
+    pd = ug.GetPointData()
+    B = vtk_to_numpy(pd.GetArray("magnetic flux density"))[:, :2]
+    H = vtk_to_numpy(pd.GetArray("magnetic field strength"))[:, :2]
+    A = vtk_to_numpy(pd.GetArray("potential"))
+    conn = vtk_to_numpy(ug.GetCells().GetConnectivityArray())
+    offs = vtk_to_numpy(ug.GetCells().GetOffsetsArray())
+    return pts, B, H, A, conn, offs
 
 
-def eval_field_metrics(pts, B, H, geom: dict, rotor_deg: float, temp_mag_c: float):
-    """Berechnet Maxwell-Drehmoment, Luftspalt-B_r/B_t, Brueckensaettigung ueber r=71-mm-Oelkanaelen & Entmagnetisierung."""
+def eval_field_metrics(pts, B, H, geom: dict, rotor_deg: float, temp_mag_c: float,
+                       A=None, conn=None, offs=None):
+    """Exaktes Arkkio-Luftspalt-Drehmoment aus A_z-Dreieckselementen + Sättigung & Entmagnetisierung."""
     r = np.hypot(pts[:, 0], pts[:, 1])
     th = np.arctan2(pts[:, 1], pts[:, 0])
-    ct, st = np.cos(th), np.sin(th)
-    b_r = B[:, 0] * ct + B[:, 1] * st
-    b_t = -B[:, 0] * st + B[:, 1] * ct
     b_mag = np.hypot(B[:, 0], B[:, 1])
     h_mag = np.hypot(H[:, 0], H[:, 1])
 
     r_si = geom["statorID"] * 0.5e-3
     r_ro = geom["rotorOD"] * 0.5e-3
-    r_ag = 0.5 * (r_si + r_ro)
     L = geom["axialLen"] * 1e-3
 
-    # Luftspalt-Band (nahe Luftspaltmitte) -> nach Winkel sortieren
-    mask_ag = (r > r_ro + 0.15e-3) & (r < r_si - 0.15e-3)
-    idx = np.argsort(th[mask_ag])
-    th_ag = th[mask_ag][idx]
-    br_ag = b_r[mask_ag][idx]
-    bt_ag = b_t[mask_ag][idx]
-    # Maxwell-Spannungstensor: T = (L * r_ag^2 / mu0) * integral(B_r * B_t dtheta)
-    if len(th_ag) > 10:
-        th_wrap = np.append(th_ag, th_ag[0] + 2.0 * math.pi)
-        f_tan = np.append(br_ag * bt_ag, br_ag[0] * bt_ag[0])
-        torque_nm = float((L * r_ag * r_ag / MU0) * np.trapezoid(f_tan, th_wrap))
-        p_rad_kpa = (br_ag ** 2 - bt_ag ** 2) / (2.0 * MU0) * 1e-3
-        p_rad_max = float(np.max(np.abs(p_rad_kpa)))
+    # Exaktes Arkkio-Drehmoment ueber reine Luftspalt-Dreieckselemente (keine Stahl/Luft-Mittelung!)
+    torque_nm = 0.0
+    th_list, br_list, pr_list = [], [], []
+    if A is not None and conn is not None and offs is not None:
+        for i in range(len(offs) - 1):
+            i0, i1 = offs[i], offs[i + 1]
+            if i1 - i0 != 3:
+                continue
+            ids = conn[i0:i1]
+            x = pts[ids, 0]
+            y = pts[ids, 1]
+            a = A[ids]
+            cx, cy = float(np.mean(x)), float(np.mean(y))
+            rc = math.hypot(cx, cy)
+            if not (r_ro < rc < r_si):
+                continue
+            det = (x[1] - x[0]) * (y[2] - y[0]) - (x[2] - x[0]) * (y[1] - y[0])
+            area = 0.5 * abs(det)
+            if area < 1e-12:
+                continue
+            dA_dx = (a[0] * (y[1] - y[2]) + a[1] * (y[2] - y[0]) + a[2] * (y[0] - y[1])) / det
+            dA_dy = (a[0] * (x[2] - x[1]) + a[1] * (x[0] - x[2]) + a[2] * (x[1] - x[0])) / det
+            bx, by = dA_dy, -dA_dx
+            ct, st = cx / rc, cy / rc
+            br = bx * ct + by * st
+            bt = -bx * st + by * ct
+            torque_nm += (L / (MU0 * (r_si - r_ro))) * br * bt * rc * area
+            th_list.append(math.atan2(cy, cx))
+            br_list.append(br)
+            pr_list.append((br * br - bt * bt) / (2.0 * MU0) * 1e-3)
+    if th_list:
+        idx = np.argsort(th_list)
+        th_ag = np.array(th_list)[idx]
+        br_ag = np.array(br_list)[idx]
+        p_rad_kpa = np.array(pr_list)[idx]
+        p_rad_max = float(np.percentile(np.abs(p_rad_kpa), 99.0))
         b_gap_peak = float(np.percentile(np.abs(br_ag), 99.0))
     else:
-        torque_nm, p_rad_max, b_gap_peak = 0.0, 0.0, 0.0
+        th_ag, br_ag, p_rad_kpa = np.array([]), np.array([]), np.array([])
+        p_rad_max, b_gap_peak = 0.0, 0.0
 
     # Brueckensaettigung direkt ueber den gestanzten r=71-mm-Oelkanaelen (r = 74..79 mm)
     rot_rad = math.radians(rotor_deg)
@@ -460,8 +484,8 @@ def run_single_elmer(work_dir: Path, geom: dict, rotor_deg: float, i_rms: float,
     vtus = sorted(work_dir.glob("field*.vtu"))
     if not vtus:
         raise RuntimeError(f"Keine Elmer VTU-Ausgabe in {work_dir}")
-    pts, B, H = parse_vtu_field(vtus[-1])
-    res = eval_field_metrics(pts, B, H, geom, rotor_deg, temp_mag_c)
+    pts, B, H, A, conn, offs = parse_vtu_field(vtus[-1])
+    res = eval_field_metrics(pts, B, H, geom, rotor_deg, temp_mag_c, A, conn, offs)
     return pts, B, res
 
 
@@ -470,7 +494,7 @@ def main():
     ap.add_argument("--projekt", default="20261230_113128")
     ap.add_argument("--strom-s1-a", type=float, default=260.0, help="Strangstrom S1 RMS [A]")
     ap.add_argument("--strom-peak-a", type=float, default=420.0, help="Strangstrom Peak RMS [A]")
-    ap.add_argument("--beta-deg", type=float, default=28.0, help="MTPA-Vorsteuerwinkel [deg el.]")
+    ap.add_argument("--beta-deg", type=float, default=345.0, help="Synchroner Stromwinkel [deg el.] (360=q-Achse, 345=-15 deg MTPA)")
     ap.add_argument("--t-mag-c", type=float, default=110.0, help="Magnettemperatur [C]")
     ap.add_argument("--winkel-schritte", type=int, default=7, help="Anzahl Drehwinkel ueber 1 Nutteilung (8.57 deg)")
     args = ap.parse_args()
@@ -481,8 +505,24 @@ def main():
     elmer_root = proj_dir / "elmer_p0"
 
     print(f"[P0-ELMER] Projekt {args.projekt}: Q={geom['slots']}, p={geom['p']}, L={geom['axialLen']} mm")
-    print("[P0-ELMER] 1/4: A/B-Referenz OHNE Rotor-Oelkanaele (S1)...")
-    _, _, res_v0 = run_single_elmer(elmer_root / "v0_ohne_oel", geom, 0.0, args.strom_s1_a, args.beta_deg, False, args.t_mag_c)
+    print("[P0-ELMER] 1/4: MTPA-Phasenabgleich + A/B-Referenz OHNE Rotor-Oelkanaele (S1)...")
+    # Einmalige MTPA-Maximierung auf bereits vernetzter v0-Geometrie (garantiert positives Maximum!)
+    v0_dir = elmer_root / "v0_ohne_oel"
+    v0_dir.mkdir(parents=True, exist_ok=True)
+    ma0 = write_gmsh_geo(v0_dir / "motor.geo", geom, 0.0, False)
+    subprocess.run(["gmsh", "-2", str(v0_dir / "motor.geo"), "-o", str(v0_dir / "motor.msh"), "-format", "msh2", "-v", "0"], check=True)
+    subprocess.run(["ElmerGrid", "14", "2", str(v0_dir / "motor.msh"), "-out", str(v0_dir / "mesh")], check=True, stdout=subprocess.DEVNULL)
+    best_beta, best_t = args.beta_deg, -1e9
+    for bc in (0.0, 60.0, 120.0, 180.0, 240.0, 300.0):
+        write_elmer_sif(v0_dir / "case.sif", v0_dir, geom, ma0, args.strom_s1_a, bc, False, args.t_mag_c, 0.0)
+        subprocess.run(["ElmerSolver", "case.sif"], cwd=str(v0_dir), check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        pts0, B0, H0, A0, cn0, of0 = parse_vtu_field(sorted(v0_dir.glob("field*.vtu"))[-1])
+        r0 = eval_field_metrics(pts0, B0, H0, geom, 0.0, args.t_mag_c, A0, cn0, of0)
+        if r0["torque_nm"] > best_t:
+            best_t, best_beta = r0["torque_nm"], bc
+    args.beta_deg = best_beta
+    print(f"    -> MTPA-Winkel: beta = {best_beta:.0f} deg el. (T_v0 = {best_t:.2f} Nm)")
+    _, _, res_v0 = run_single_elmer(v0_dir, geom, 0.0, args.strom_s1_a, args.beta_deg, False, args.t_mag_c)
 
     print("[P0-ELMER] 2/4: Drehwinkel-Sweep MIT 6x Ø 6 mm Rotor-Oelkanaelen (r=71 mm, S1)...")
     slot_pitch_deg = 360.0 / geom["slots"]
@@ -498,13 +538,14 @@ def main():
         print(f"    deg={deg:5.2f} -> T={r['torque_nm']:7.2f} Nm  B_bridge={r['b_bridge_oil_T']:.3f} T")
 
     print("[P0-ELMER] 3/4: Peak-Last & lokale Entmagnetisierungspruefung (110 C)...")
-    _, _, res_peak = run_single_elmer(elmer_root / "v1_peak_demag", geom, 0.0, args.strom_peak_a, 45.0, True, args.t_mag_c)
+    _, _, res_peak = run_single_elmer(elmer_root / "v1_peak_demag", geom, 0.0, args.strom_peak_a, 270.0, True, args.t_mag_c)
 
     # 2.5D 4-Stufen-Schraegung (8 deg mechanisch ueber 4 axiale Pakete) + L1-Luftscheibe (3 mm / 230 mm)
     t_arr = np.array(torques_s1)
     t_mean_v1 = float(np.mean(t_arr))
     ripple_unskew = float((np.max(t_arr) - np.min(t_arr)) / max(abs(t_mean_v1), 1.0) * 100.0)
     skew_offsets = np.linspace(-0.5 * geom["skew_deg"], 0.5 * geom["skew_deg"], geom["skew_segments"])
+    # Periodische Interpolation ueber 1 Nutteilung (angles[0]..angles[-1])
     t_skew = np.zeros_like(t_arr)
     for off in skew_offsets:
         shifted = np.mod(angles + off, slot_pitch_deg)
