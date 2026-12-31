@@ -59,7 +59,22 @@ Ein Rotor- oder Stator-Blechpaket besteht aus hunderten dünnen Elektroblechen (
 4. **B-Rep-Verifikation in FreeCAD:** Kanal-Hohlräume immer als **Booleschen `cut()` direkt am Rotor-Solid** abbilden (nie als separate Rohrkörper!), danach `common().Volume < 1,0 mm³` gegen `Magnets_N/S`, `Shaft_Stepped`, `Air_Tube` und `Housing` prüfen.
 5. **Visualisierung & Interaktion:** Im 3D-Viewer (`sketch-to-prompt`) Schnitt-Slider auf `x = r_oil · cos(φ_oil)` (z. B. `−24,3 mm`) schieben, um die gestanzten Hohlräume direkt im Blechpaket zu inspizieren.
 
+## 3-in-1-Gesamtintegration (LE-Wasserkühlung, Planetengetriebe & Hairpins)
+
+Referenz-Stand `20261230_113128` (`scripts/baue_motor_gehaeuse.py` & `scripts/baue_hairpin_wickelkoepfe.py`, **45 Einzelteile, 47/47 B-Rep-Kollisionspaare = `0,000 mm³`, `130,26 kg`**):
+
+1. **800-V-SiC-LE mit interner Wasserkühlungs-Reihenschaltung (ohne Außenbrücke):**
+   - **Keine externe Kühlwasserbrücke** zwischen LE und Stator: stattdessen ein **interner vertikaler Übergabekanal (`Ø 16 mm`)** durch einen massiven Gussdom im Montagepad (`y = -168 mm`, `x = 0, z = -80 mm`) mit **O-Ring in gefräster Nut** direkt vom Boden der 60-Pin-Fin-Kammer in **Kanal 0** des 6-Kanal-Stator-Wassermantels.
+   - Nach außen genau **2 verschraubte 2-Loch-VDA-Ovalflansche (`2× M6`)**: Kaltwasser-Einlass an der LE (`-X`, mittig frei zwischen den außenliegenden M8-Schraubohren) und Auslass am Stator (`-X`, `z = +80 mm`).
+   - **HV-Phasenanschlüsse (`U/V/W`)** zwingend auf der **B-Schweißseite** (`-Z`, nicht A-U-Kronenseite!), mit `≥ 5 mm` geschlossener IP6K9K-Rückwand und getrennten Gate-Driver-/Control-PCBs (keine Kollision mit dem DC-Link).
+2. **Integriertes koaxiales Planetengetriebe (`i = 5,000`, `DIN 3990`) & 3-in-1-Ölsumpf:**
+   - Verzahnung **`m = 2,25 mm`, `z_S = 28`, `4× z_P = 42` (`0°/90°/180°/270°`), `z_H = 112`, `b = 46 mm`** (`SF_H ≈ 2,49` @ `320 Nm` → `1.600 Nm`) ergibt `R_Hohlrad,a = 139 mm` → Getriebegehäuse `R_a = 148,5 mm < r_PCD = 162 mm` → **voller Stecknuss-Freigang** an allen `12× M8`-Flanschschrauben (`SHIELD_BOLT_DEGS`).
+   - A-Lagerschild als Zwischenwand (`6012` + A-RWDR), Frontdeckel mit axialem Hohlrad-Haltebund (`6016` + Abtriebs-RWDR `80×100×10`), hohle Abtriebswelle (`R_in = 17 mm` → freier Durchgang für Sperrluft-Rohr `5`), geschlossener **B-Drucköl-Einspeisedeckel (`4× M6`)** und fluchtende 3. Trockensumpf-Tasche an einer angehobenen **3-in-1-Saug-Sammelgalerie**.
+3. **Kollisionsfreie, nach außen aufgeweitete 3D-B-Rep-Hairpins (`scripts/baue_hairpin_wickelkoepfe.py`):**
+   - **Niemals Hairpin-STLs in Z skalieren** (bläht schräge Querschnitte auf und presst Nachbarleiter ineinander!).
+   - Echter konstanter Querschnitt (`3,20 × 3,20 mm`) exakt in der `Slot_Liner`-Kavität, 4 getrennte Radien (`dr = 4,05 mm`), **konische Aufweitung nach außen (`+4,2..+6,3 mm`)** für freie Rotormontage/Fügehülse (`R > 95 mm`), paarweise identische Aufweitung auf der B-Schweißseite und Pflichtprüfung `A×B`, `B×C`, `A×C`, Selbstkollision, `Stator`, `Gehäuse`, `Spritzringe`, `Düsen` = **`0,000 mm³`**.
+
 ## Verknüpfung zu anderen Skills & Wissensdatenbank
 - **Wissensdatenbank:** `ema_recherche/wissen/innovations_luecken.json` (`IK-05` / `WR-07`) & `wissensgraph.sqlite` (`BEG:BlechpaketKanal25D`, verknüpft mit `IK-04`, `S11`, `S17`, `S30`).
 - **Strömungs- & Verlustnachweis:** Skill `sperrluft-luftspalt-studie` (1D-Drucknetzwerk + FluidX3D-3D-GPU-CFD + Luftspaltverluste).
-- **Baugruppen-Methodik:** Skill `baugruppen-dekomposition` (`schnittstellen.json`, 0-Kollisionen-B-Rep-Check).
+- **Baugruppen-Methodik:** Skill `baugruppen-dekomposition` (`schnittstellen.json`, 0-Kollisionen-B-Rep-Check & FreeCAD-Qualitätsregeln).
