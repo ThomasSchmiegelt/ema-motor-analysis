@@ -813,10 +813,144 @@ if not hero_only:
     path.write_text(code, encoding="utf-8")
 
 
+def _run_step(cmd, cwd=None, log_fh=None, label=""):
+    """Fuehrt Unterprozess aus; bei log_fh!=None wandert der lange Output ins Log (Kontextschutz fuer Muse/PI!)."""
+    if log_fh is None:
+        subprocess.run(cmd, cwd=cwd, check=True)
+        return
+    log_fh.write(f"\n===== {label}: {' '.join(cmd)} =====\n")
+    log_fh.flush()
+    res = subprocess.run(cmd, cwd=cwd, stdout=log_fh, stderr=subprocess.STDOUT)
+    if res.returncode != 0:
+        raise RuntimeError(f"{label} fehlgeschlagen (Exit {res.returncode}). Siehe Log: {log_fh.name}")
+
+
+def _write_cfd3d_ergebnis(raw_dir: Path, out_charts: Path, out_mp4: str, args, log_path: Path):
+    """Liest kennwerte.json + Dateien, prueft alle 6 Muse-Abnahme-Gates und schreibt getriebe_oel_cfd3d_ergebnis.json."""
+    kw_path = raw_dir / "kennwerte.json"
+    kw = json.loads(kw_path.read_text(encoding="utf-8")) if kw_path.exists() else {}
+    reihe = kw.get("reihe") or []
+    oel_vals = [float(r.get("oel_ml", 0.0)) for r in reihe if isinstance(r.get("oel_ml"), (int, float))]
+    has_nan = any(math.isnan(v) or math.isinf(v) for v in oel_vals)
+    first = reihe[0] if reihe else {}
+    last = reihe[-1] if reihe else {}
+    still_path = out_charts / f"getriebe_oelverteilung_3d_{args.housing_style}_still.png"
+    mp4_path = out_charts / out_mp4
+
+    still_kb = round(still_path.stat().st_size / 1024.0, 1) if still_path.exists() else 0.0
+    mp4_mb = round(mp4_path.stat().st_size / (1024.0 * 1024.0), 2) if mp4_path.exists() else 0.0
+
+    oel_ende = round(float(last.get("oel_ml", 0.0)), 2)
+    oel_max = round(max(oel_vals), 2) if oel_vals else 0.0
+    am_zahn_ende = int(last.get("am_zahn", 0))
+    im_sumpf_ende = int(last.get("im_sumpf", 0))
+    am_zahn_max = max((int(r.get("am_zahn", 0)) for r in reihe), default=0)
+
+    gates = {
+        "fluidx3d_stabil_ok": (not has_nan) and len(reihe) >= max(2, args.bilder),
+        "duesen_aktiv_ok": (am_zahn_ende >= 2000) and (am_zahn_max >= 5000),
+        "oel_gleichgewicht_ok": (15.0 <= oel_ende <= 260.0),
+        "trockensumpf_absaugung_ok": (im_sumpf_ende >= 200) if args.rpm_end >= 10000.0 else True,
+        "still_vorhanden_ok": still_kb >= 200.0,
+        "video_ok": True if args.hero_only else (mp4_mb >= 1.0),
+    }
+    erg = {
+        "projekt": args.projekt,
+        "preset": args.preset or "custom",
+        "modus": "hero_only" if args.hero_only else "video",
+        "drehzahl_sonne_rpm": [args.rpm_start, args.rpm_end],
+        "drehzahl_traeger_rpm": [args.rpm_start / 5.0, args.rpm_end / 5.0],
+        "cfd_helix_deg": args.helix_deg,
+        "cad_helix_deg_ist": 0.0,
+        "hinweis_verzahnung": "CFD modelliert axiale Oel-Pumpwirkung F_ax=F_t*tan(beta); CAD-STLs & A-06 sind derzeit beta=0 deg (Geradverzahnung).",
+        "gitter": {"nx": kw.get("nx"), "ny": kw.get("ny"), "nz": kw.get("nz"), "zelle_mm": kw.get("zelle_mm")},
+        "mlups": round(float(kw.get("mlups", 0.0)), 1),
+        "t_ende_ms": round(float(kw.get("t_ende_ms", 0.0)), 2),
+        "frames_simuliert": len(reihe),
+        "oel_start_ml": round(float(first.get("oel_ml", 0.0)), 2),
+        "oel_ende_ml": oel_ende,
+        "oel_max_ml": oel_max,
+        "am_zahn_ende": am_zahn_ende,
+        "im_sumpf_ende": im_sumpf_ende,
+        "still_pfad": str(still_path),
+        "still_kb": still_kb,
+        "mp4_pfad": str(mp4_path) if not args.hero_only else None,
+        "mp4_mb": mp4_mb if not args.hero_only else 0.0,
+        "log_pfad": str(log_path),
+        "gates": gates,
+        "alle_gates_ok": all(gates.values()),
+    }
+    erg_path = out_charts / "getriebe_oel_cfd3d_ergebnis.json"
+    erg_path.write_text(json.dumps(erg, indent=2, ensure_ascii=False), encoding="utf-8")
+    return erg, erg_path
+
+
+def _ensure_gpu_free_from_ollama():
+    """Selbstschutz fuer lokale Agenten (Muse/PI): legt geladene Ollama-Modelle per keep_alive=0 schlafen,
+    falls der Agent gpu_exklusiv.sh vergessen hat."""
+    import urllib.request
+    url = os.environ.get("OLLAMA_URL", "http://127.0.0.1:11434")
+    try:
+        with urllib.request.urlopen(f"{url}/api/ps", timeout=3) as r:
+            models = (json.loads(r.read().decode("utf-8")).get("models") or [])
+    except Exception:
+        return
+    for m in models:
+        name = m.get("name") or m.get("model")
+        if not name:
+            continue
+        print(f"[VRAM-SCHUTZ] Ollama-Modell '{name}' im VRAM erkannt -> keep_alive=0 (Winterschlaf)", flush=True)
+        req = urllib.request.Request(
+            f"{url}/api/generate",
+            data=json.dumps({"model": name, "keep_alive": 0}).encode("utf-8"),
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        try:
+            urllib.request.urlopen(req, timeout=5).read()
+        except Exception:
+            pass
+    if models:
+        time.sleep(2.0)
+
+
+PRESETS = {
+    "test": {
+        "bilder": 160, "schritte": 150, "fps": 16, "deg_per_frame": 4.5,
+        "rpm_start": 0.0, "rpm_end": 20000.0, "helix_deg": 18.0,
+        "d_noz_mm": 6.6, "lbm_u_jet": 0.056, "res_x": 1920, "res_y": 1080,
+        "samples_video": 128, "samples_hero": 512, "hero_only": True,
+        "out_mp4": "getriebe_oelverteilung_3d_alu_test.mp4",
+    },
+    "video10s": {
+        "bilder": 160, "schritte": 150, "fps": 16, "deg_per_frame": 2.25,
+        "rpm_start": 20000.0, "rpm_end": 20000.0, "helix_deg": 0.0,
+        "d_noz_mm": 7.4, "lbm_u_jet": 0.080, "res_x": 1920, "res_y": 1080,
+        "samples_video": 128, "samples_hero": 512, "hero_only": False,
+        "out_mp4": "getriebe_oelverteilung_3d_alu_10s_1080p.mp4",
+    },
+    "rampe15s": {
+        "bilder": 180, "schritte": 130, "fps": 12, "deg_per_frame": 6.0,
+        "rpm_start": 0.0, "rpm_end": 20000.0, "helix_deg": 18.0,
+        "d_noz_mm": 6.6, "lbm_u_jet": 0.052, "res_x": 1920, "res_y": 1080,
+        "samples_video": 96, "samples_hero": 512, "hero_only": False,
+        "out_mp4": "getriebe_oelverteilung_3d_alu_15s_0_20krpm_1080p.mp4",
+    },
+    "rampe30s": {
+        "bilder": 360, "schritte": 110, "fps": 12, "deg_per_frame": 6.0,
+        "rpm_start": 0.0, "rpm_end": 20000.0, "helix_deg": 18.0,
+        "d_noz_mm": 6.6, "lbm_u_jet": 0.048, "res_x": 1920, "res_y": 1080,
+        "samples_video": 96, "samples_hero": 512, "hero_only": False,
+        "out_mp4": "getriebe_oelverteilung_3d_alu_30s_0_20krpm_1080p.mp4",
+    },
+}
+
+
 def main():
-    ap = argparse.ArgumentParser(description="Echte 2-Stufen-Oelsimulation: FluidX3D -> VTK -> Blender 4 Cycles CUDA")
+    ap = argparse.ArgumentParser(description="Echte 2-Stufen-Oelsimulation: FluidX3D -> VTK -> Blender 4 Cycles CUDA (Muse/PI-tauglich)")
     ap.add_argument("--projekt", default="20261230_113128")
     ap.add_argument("--fx-dir", default=str(Path.home() / "fluidx3d_cae_getriebe3d"))
+    ap.add_argument("--preset", choices=list(PRESETS.keys()), default="", help="Fertige Voreinstellung fuer lokale Agenten (test | video10s | rampe15s | rampe30s)")
     ap.add_argument("--bilder", type=int, default=160)
     ap.add_argument("--schritte", type=int, default=150)
     ap.add_argument("--fps", type=int, default=16)
@@ -835,7 +969,15 @@ def main():
     ap.add_argument("--hero-only", action="store_true", help="Nur schnelles Early-/Mid-/Hero-Kontrollbild rendern (vor dem Video-Lauf)")
     ap.add_argument("--skip-lbm", action="store_true")
     ap.add_argument("--skip-vtk", action="store_true")
+    ap.add_argument("--nur-auswerten", action="store_true", help="Kein GPU-Lauf: nur bestehende kennwerte.json & Dateien pruefen und getriebe_oel_cfd3d_ergebnis.json schreiben")
+    ap.add_argument("--kompakt", action="store_true", help="Kontextschutz fuer Muse/PI: leitet lange FluidX3D/Blender-Logs in lauf.log um und druckt nur kompaktes JSON + Gates")
     args = ap.parse_args()
+
+    # Preset-Werte anwenden (explizit gesetzte CLI-Flags bleiben uebersteuerbar nicht noetig -> Preset setzt Default-Satz)
+    if args.preset:
+        p = PRESETS[args.preset]
+        for k, v in p.items():
+            setattr(args, k, v)
 
     proj = Path.home() / "cae_projekte" / args.projekt
     housing_stl_dir = proj / "cad_gehaeuse" / "stls"
@@ -844,8 +986,20 @@ def main():
     raw_dir = cfd_dir / "raw"
     oil_stl_dir = cfd_dir / "oil_stls"
     fx_dir = Path(args.fx_dir)
+    log_path = cfd_dir / "lauf.log"
     raw_dir.mkdir(parents=True, exist_ok=True)
     out_charts.mkdir(parents=True, exist_ok=True)
+    out_mp4 = args.out_mp4 or f"getriebe_oelverteilung_3d_{args.housing_style}.mp4"
+
+    if args.nur_auswerten:
+        erg, erg_path = _write_cfd3d_ergebnis(raw_dir, out_charts, out_mp4, args, log_path)
+        print(json.dumps(erg, indent=2, ensure_ascii=False))
+        n_ok = sum(1 for v in erg["gates"].values() if v)
+        print(f"MUSE_GATES: {n_ok}/{len(erg['gates'])} {'PASS' if erg['alle_gates_ok'] else 'FAIL'} -> {erg_path}")
+        sys.exit(0 if erg["alle_gates_ok"] else 1)
+
+    # Selbstschutz: Ollama im VRAM schlafen legen, falls ohne gpu_exklusiv.sh gestartet
+    _ensure_gpu_free_from_ollama()
 
     cfg = {
         "nx": 256, "ny": 256, "nz": 72,
@@ -858,37 +1012,43 @@ def main():
         "d_noz_mm": args.d_noz_mm, "lbm_u_jet": args.lbm_u_jet,
     }
 
-    if not args.skip_lbm:
-        # Alte Raw-Dateien leeren, setup.cpp schreiben, kompilieren & GPU-LBM starten
-        for f in raw_dir.glob("phi_*.bin"):
-            f.unlink()
-        write_setup_cpp(fx_dir, raw_dir, cfg)
-        print("[FX3D] Kompiliere ~/fluidx3d_cae_getriebe3d ...")
-        subprocess.run(["bash", "make.sh"], cwd=str(fx_dir), check=True)
-        print("[FX3D] Starte FluidX3D OpenCL-LBM (RTX 3090, Drehzahlrampe + Absaugung) ...")
-        subprocess.run([str(fx_dir / "bin" / "FluidX3D")], cwd=str(fx_dir / "bin"), check=True)
+    log_fh = open(log_path, "w", encoding="utf-8") if args.kompakt else None
+    try:
+        if not args.skip_lbm:
+            for f in raw_dir.glob("phi_*.bin"):
+                f.unlink()
+            write_setup_cpp(fx_dir, raw_dir, cfg)
+            print(f"[FX3D] Kompiliere & starte FluidX3D (Rampe {args.rpm_start:.0f}->{args.rpm_end:.0f} rpm, {args.bilder} Frames) ...", flush=True)
+            _run_step(["bash", "make.sh"], cwd=str(fx_dir), log_fh=log_fh, label="FX3D_MAKE")
+            _run_step([str(fx_dir / "bin" / "FluidX3D")], cwd=str(fx_dir / "bin"), log_fh=log_fh, label="FX3D_RUN")
 
-    # 3) VTK Isoflaechen-Extraktion (0,00 mm Offset!)
-    if not args.skip_vtk:
-        n_oil = phi_to_vtk_stls(raw_dir, oil_stl_dir, cfg)
-        if n_oil == 0:
-            raise RuntimeError("Keine VTK-Oel-STLs erzeugt!")
+        if not args.skip_vtk:
+            n_oil = phi_to_vtk_stls(raw_dir, oil_stl_dir, cfg)
+            if n_oil == 0:
+                raise RuntimeError("Keine VTK-Oel-STLs erzeugt!")
 
-    # 4) Photorealistisches Blender 4 Cycles CUDA Rendering im transparenten Aluminium-Gehaeuse!
-    bscript = cfd_dir / "render_fx3d_gearbox_blender.py"
-    write_blender_script(bscript)
-    out_mp4 = args.out_mp4 or f"getriebe_oelverteilung_3d_{args.housing_style}.mp4"
-    print(f"[BLENDER] Rendere FluidX3D-Oel ({args.res_x}x{args.res_y} @ {args.samples_video} spp, {args.fps} fps, Rampe {args.rpm_start:.0f}->{args.rpm_end:.0f} rpm) ...")
-    subprocess.run([
-        "blender", "-b", "-P", str(bscript), "--",
-        str(housing_stl_dir), str(oil_stl_dir), str(out_charts),
-        str(args.samples_video), str(args.samples_hero), args.housing_style,
-        "1" if args.hero_only else "0",
-        str(args.res_x), str(args.res_y), str(args.fps), str(args.deg_per_frame), out_mp4,
-        str(args.rpm_start), str(args.rpm_end), str(args.helix_deg),
-    ], check=True)
+        bscript = cfd_dir / "render_fx3d_gearbox_blender.py"
+        write_blender_script(bscript)
+        print(f"[BLENDER] Rendere ({args.res_x}x{args.res_y} @ {args.samples_video} spp, {args.fps} fps, hero_only={args.hero_only}) ...", flush=True)
+        _run_step([
+            "blender", "-b", "-P", str(bscript), "--",
+            str(housing_stl_dir), str(oil_stl_dir), str(out_charts),
+            str(args.samples_video), str(args.samples_hero), args.housing_style,
+            "1" if args.hero_only else "0",
+            str(args.res_x), str(args.res_y), str(args.fps), str(args.deg_per_frame), out_mp4,
+            str(args.rpm_start), str(args.rpm_end), str(args.helix_deg),
+        ], log_fh=log_fh, label="BLENDER_RENDER")
+    finally:
+        if log_fh is not None:
+            log_fh.close()
 
-    print("[FERTIG] FluidX3D + VTK + Blender 4 Cycles CUDA erfolgreich abgeschlossen!")
+    erg, erg_path = _write_cfd3d_ergebnis(raw_dir, out_charts, out_mp4, args, log_path)
+    n_ok = sum(1 for v in erg["gates"].values() if v)
+    if args.kompakt:
+        print(json.dumps(erg, indent=2, ensure_ascii=False))
+    print(f"MUSE_GATES: {n_ok}/{len(erg['gates'])} {'PASS' if erg['alle_gates_ok'] else 'FAIL'} -> {erg_path}", flush=True)
+    if not erg["alle_gates_ok"]:
+        sys.exit(1)
 
 
 if __name__ == "__main__":
