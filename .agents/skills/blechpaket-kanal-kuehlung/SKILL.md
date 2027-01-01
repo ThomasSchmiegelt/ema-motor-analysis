@@ -74,6 +74,25 @@ Referenz-Stand `20261230_113128` (`scripts/baue_motor_gehaeuse.py` & `scripts/ba
    - **Niemals Hairpin-STLs in Z skalieren** (bläht schräge Querschnitte auf und presst Nachbarleiter ineinander!).
    - Echter konstanter Querschnitt (`3,20 × 3,20 mm`) exakt in der `Slot_Liner`-Kavität, 4 getrennte Radien (`dr = 4,05 mm`), **konische Aufweitung nach außen (`+4,2..+6,3 mm`)** für freie Rotormontage/Fügehülse (`R > 95 mm`), paarweise identische Aufweitung auf der B-Schweißseite und Pflichtprüfung `A×B`, `B×C`, `A×C`, Selbstkollision, `Stator`, `Gehäuse`, `Spritzringe`, `Düsen` = **`0,000 mm³`**.
 
+## 3D-GPU-CFD-Simulation der Rotor-Innenkühlung (`0 → 20.000 1/min`, Muse-/PI-tauglich)
+
+Das Skript `scripts/run_rotor_oel_fluidx3d_blender.py` simuliert den kompletten Ölpfad im **mitrotierenden Rotor-Bezugssystem** (`234×234×310 = 17,0 Mio.` Zellen in `~/fluidx3d_cae_rotoroel`, `FP16S + SURFACE + FORCE_FIELD + SUBGRID`): Dual-Feed-Hohlwelle → Querbohrungen → `L3/L4`-Speichen → `6× r=71-mm`-Gegenstromkanäle → Endscheiben-Ölschleudern → A-/B-Hairpin-Wickelköpfe. Der `140°`-V-Schnitt bleibt dauerhaft exakt auf beiden Gegenstromkanälen (`250°` oben `B→A`, `110°` unten `A→B`), während Gehäuse, Stator, Hairpins & Inverter per weltfester Live-Shader-Schnittebene um den Rotor rotieren (`0 → 20.000 1/min`):
+
+```bash
+# A) Schneller 3-Frame-Kontrolltest + 4-Panel-Messwerte (v, S/V, Blasen, P_CFD, ~4 min):
+bash .agents/skills/sperrluft-luftspalt-studie/scripts/gpu_exklusiv.sh \
+  python3 .agents/skills/blechpaket-kanal-kuehlung/scripts/run_rotor_oel_fluidx3d_blender.py \
+    --projekt 20261230_113128 --preset test --kompakt
+
+# B) Volles 20-s-Full-HD-Rampen-Video (0 -> 20.000 1/min, 241 Frames @ 12 fps, Live-HUD):
+bash .agents/skills/sperrluft-luftspalt-studie/scripts/gpu_exklusiv.sh \
+  python3 .agents/skills/blechpaket-kanal-kuehlung/scripts/run_rotor_oel_fluidx3d_blender.py \
+    --projekt 20261230_113128 --preset rampe20s --kompakt
+```
+
+- **Kontext- & VRAM-Schutz (`--kompakt`):** Leitet Logs in `cfd_rotor_oel/lauf.log` um, prüft `5/5` automatische Gates in `charts/rotor_oel_cfd3d_ergebnis.json` und erzeugt `charts/rotor_oel_cfd3d_messwerte.png`.
+- **Blender-Falle (nie vergessen!):** `bpy.ops.wm.stl_import(global_scale=0.001)` speichert `0.001` in `obj.scale`, nicht in den Vertices — vor `bisect_plane()` immer `obj.data.transform(Matrix.Scale(0.001, 4))` backen; bei weltfester Shader-Schnittebene `transparent_max_bounces = 40` und `ghost_front = False` setzen (sonst Milchglas-Schleier und schwarze Statorzähne).
+
 ## Verknüpfung zu anderen Skills & Wissensdatenbank
 - **Wissensdatenbank:** `ema_recherche/wissen/innovations_luecken.json` (`IK-05` / `WR-07`) & `wissensgraph.sqlite` (`BEG:BlechpaketKanal25D`, verknüpft mit `IK-04`, `S11`, `S17`, `S30`).
 - **Strömungs- & Verlustnachweis:** Skill `sperrluft-luftspalt-studie` (1D-Drucknetzwerk + FluidX3D-3D-GPU-CFD + Luftspaltverluste).

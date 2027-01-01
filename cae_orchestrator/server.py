@@ -6088,6 +6088,90 @@ def agent_seite():
     return send_from_directory(os.path.dirname(__file__), "ema_agent.html")
 
 
+@app.route("/galerie")
+def galerie_seite():
+    return send_from_directory(os.path.dirname(__file__), "ema_galerie.html")
+
+
+@app.route("/api/galerie_projekte")
+def api_galerie_projekte():
+    out = []
+    if os.path.isdir(PROJECTS_ROOT):
+        for name in sorted(os.listdir(PROJECTS_ROOT), reverse=True):
+            cdir = os.path.join(PROJECTS_ROOT, name, "charts")
+            if not os.path.isdir(cdir):
+                continue
+            n = sum(1 for f in os.listdir(cdir)
+                    if os.path.splitext(f)[1].lower() in (".png", ".jpg", ".jpeg", ".gif", ".mp4"))
+            if n > 0:
+                out.append({"id": name, "anzahl": n})
+    return jsonify({"projekte": out})
+
+
+def _galerie_gruppe_und_titel(fname: str) -> tuple[str, str, int]:
+    fl = fname.lower()
+    if fl.startswith(("eachse_", "gehaeuse_vollschnitt", "gehaeuse_aussen", "gehaeuse_detail_le", "platine_pcb_3d")):
+        return "gesamt", fname.rsplit(".", 1)[0].replace("_", " "), 1
+    if fl.startswith(("getriebe_oelverteilung", "getriebe_oel_")):
+        return "getriebe_oel", fname.rsplit(".", 1)[0].replace("_", " "), 2
+    if fl.startswith(("rotor_oel_", "dualfeed_", "gehaeuse_detail_blechpaket", "gehaeuse_detail_dualfeed", "gehaeuse_detail_mittenkanal", "gehaeuse_detail_absaugung")):
+        return "rotor_oel", fname.rsplit(".", 1)[0].replace("_", " "), 3
+    if fl.startswith(("sperrluft_", "oelbedarf_", "luftspalt_", "fx3d_")):
+        return "sperrluft", fname.rsplit(".", 1)[0].replace("_", " "), 4
+    if fl.startswith(("elmer_", "temperaturverteilung_", "wasserkuehlung_", "getriebe_lager_", "platine_inverter", "system_wltp_")):
+        return "multiphysik", fname.rsplit(".", 1)[0].replace("_", " "), 5
+    return "sonstiges", fname.rsplit(".", 1)[0].replace("_", " "), 6
+
+
+@app.route("/api/galerie/<pid>")
+def api_galerie(pid: str):
+    import re as _re
+    if not _re.match(r"^[A-Za-z0-9_.-]+$", pid):
+        return jsonify({"fehler": "Ungueltige Projekt-ID"}), 400
+    cdir = os.path.join(PROJECTS_ROOT, pid, "charts")
+    if not os.path.isdir(cdir):
+        return jsonify({"projekt": pid, "eintraege": []})
+    items = []
+    for f in os.listdir(cdir):
+        ext = os.path.splitext(f)[1].lower()
+        if ext not in (".png", ".jpg", ".jpeg", ".gif", ".mp4"):
+            continue
+        fp = os.path.join(cdir, f)
+        if not os.path.isfile(fp):
+            continue
+        sz = os.path.getsize(fp)
+        sz_txt = f"{sz / (1024 * 1024):.1f} MB" if sz >= 1024 * 1024 else f"{max(1, sz // 1024)} kB"
+        grp, title, prio = _galerie_gruppe_und_titel(f)
+        items.append({
+            "datei": f,
+            "titel": title,
+            "gruppe": grp,
+            "prio": prio,
+            "typ": "video" if ext == ".mp4" else "bild",
+            "ext": ext.lstrip("."),
+            "groesse": sz_txt,
+            "url": f"/project/{pid}/charts/{f}",
+            "mtime": os.path.getmtime(fp),
+        })
+    # Videos zuerst, dann neueste oben
+    items.sort(key=lambda x: (x["prio"], 0 if x["typ"] == "video" else 1, -x["mtime"], x["datei"]))
+    return jsonify({"projekt": pid, "eintraege": items})
+
+
+@app.route("/project/<pid>/charts/<path:fname>")
+def project_chart_media(pid: str, fname: str):
+    import re as _re
+    if not _re.match(r"^[A-Za-z0-9_.-]+$", pid):
+        return ("Ungueltige Projekt-ID", 400)
+    sicher = os.path.basename(fname)
+    if sicher != fname or os.path.splitext(sicher)[1].lower() not in (".png", ".jpg", ".jpeg", ".gif", ".mp4"):
+        return ("Dateityp nicht erlaubt", 400)
+    fp = os.path.join(PROJECTS_ROOT, pid, "charts", sicher)
+    if not os.path.isfile(fp):
+        return ("Nicht gefunden", 404)
+    return send_file(fp, conditional=True)
+
+
 def _agent_kopf():
     """Welchen Agentenkopf meint diese Anfrage -- ``?kopf=`` oder ``{"kopf":…}``.
 
