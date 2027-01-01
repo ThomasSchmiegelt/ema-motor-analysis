@@ -451,9 +451,11 @@ from cad_blender_utils import (
     make_transparent_housing_mat,
     make_transparent_alu_mat,
     make_mat,
+    sharpen_cad_mesh,
     import_cad_stl,
     encode_mp4,
 )
+from mathutils import Matrix
 
 argv = sys.argv[sys.argv.index("--") + 1:]
 housing_stl_dir = argv[0]
@@ -506,10 +508,55 @@ import_cad_stl(os.path.join(housing_stl_dir, "Gearbox_OutputSeal.stl"),  "Output
 import_cad_stl(os.path.join(housing_stl_dir, "Gearbox_Bolts_All.stl"),   "Bolts",        MAT_BOLT_TR,   cut_x=False, angle_deg=20.0)
 import_cad_stl(os.path.join(housing_stl_dir, "Sump_SuctionManifold.stl"),"Suction",      MAT_GLASS_HSG, cut_x=False, angle_deg=22.0)
 
+# Exakte Willis-Planetengetriebe-Kinematik (z_S=28, z_P=42, z_H=112, i=5,000, Hohlrad fest):
+# Statische Ausrichtung (-90 deg X, -90 deg Z) direkt in die Vertices backen -> reine X-Achsen-Drehung!
+ROT_FC_TO_BL = Matrix.Rotation(math.radians(-90.0), 4, 'Z') @ Matrix.Rotation(math.radians(-90.0), 4, 'X')
+
+def _bake_rot(obj):
+    obj.rotation_euler = (0.0, 0.0, 0.0)
+    obj.data.transform(ROT_FC_TO_BL)
+    obj.data.update()
+
 sun     = import_cad_stl(os.path.join(housing_stl_dir, "Gearbox_Sun.stl"),           "Sun",     MAT_SUN_STEEL,  cut_x=False, angle_deg=22.0)
 carrier = import_cad_stl(os.path.join(housing_stl_dir, "Gearbox_Carrier.stl"),       "Carrier", MAT_CARRIER_TR, cut_x=False, angle_deg=20.0)
-planets = import_cad_stl(os.path.join(housing_stl_dir, "Gearbox_Planets.stl"),       "Planets", MAT_GEAR_STEEL, cut_x=False, angle_deg=22.0)
 pins    = import_cad_stl(os.path.join(housing_stl_dir, "Gearbox_Pins_Bearings.stl"), "Pins",    MAT_BRASS_RICH, cut_x=False, angle_deg=22.0)
+_bake_rot(sun)
+_bake_rot(carrier)
+_bake_rot(pins)
+
+carrier_pivot = bpy.data.objects.new("CarrierPivot", None)
+scene.collection.objects.link(carrier_pivot)
+carrier.parent = carrier_pivot
+pins.parent = carrier_pivot
+
+# Gearbox_Planets.stl VOR split_edges() in seine 4 losen Planeten-Inseln trennen,
+# jeden Planeten auf seinen exakten Bolzen-Ursprung (R_C=78,75 mm) setzen und an CarrierPivot haengen!
+bpy.ops.wm.stl_import(filepath=os.path.join(housing_stl_dir, "Gearbox_Planets.stl"), global_scale=0.001)
+p_raw = bpy.context.active_object
+p_raw.data.transform(Matrix.Scale(0.001, 4))
+p_raw.scale = (1.0, 1.0, 1.0)
+p_raw.data.update()
+bpy.ops.object.select_all(action='DESELECT')
+p_raw.select_set(True)
+bpy.context.view_layer.objects.active = p_raw
+bpy.ops.object.mode_set(mode='EDIT')
+bpy.ops.mesh.separate(type='LOOSE')
+bpy.ops.object.mode_set(mode='OBJECT')
+
+planet_objs = [o for o in bpy.context.selected_objects if o.type == 'MESH']
+for idx_p, po in enumerate(planet_objs):
+    po.name = f"Planet_{idx_p}"
+    po.data.materials.clear()
+    po.data.materials.append(MAT_GEAR_STEEL)
+    sharpen_cad_mesh(po, angle_deg=22.0)
+    _bake_rot(po)
+    verts = po.data.vertices
+    c = sum((v.co for v in verts), Vector((0.0, 0.0, 0.0))) / max(1, len(verts))
+    po.data.transform(Matrix.Translation(-c))
+    po.data.update()
+    po.location = c
+    po.parent = carrier_pivot
+print(f"[KINEMATIK] {len(planet_objs)} separate Planeten auf Bolzen-Ursprung kalibriert (Willis -112/42)")
 
 # Schraege Streiflicht-Aufhellung (45 deg seitlich-oben -> plastische Zahnflanken, KEINE Spiegel-Ueberstrahlung!)
 ld_rake = bpy.data.lights.new("RakeLight", type="AREA")
@@ -547,13 +594,15 @@ for i, ofp in enumerate(oil_files):
         bpy.data.objects.remove(oil_obj, do_unlink=True)
         bpy.data.meshes.remove(old_me)
     oil_obj = import_cad_stl(str(ofp), "FluidX3D_Oil", MAT_OIL_LBM, cut_x=False, angle_deg=60.0, flat_z_thresh=1.01)
-    # Zeitlupen-Drehung im Einklang mit FluidX3D MOVING_BOUNDARIES (CW: Sonne 5:1, Traeger langsam, Planeten bleiben im Spritzbereich!)
-    th_car = math.radians(i * 0.30)
-    th_sun = th_car * 5.0
-    sun.rotation_euler     = (math.radians(-90.0), th_sun, math.radians(-90.0))
-    carrier.rotation_euler = (math.radians(-90.0), th_car, math.radians(-90.0))
-    planets.rotation_euler = (math.radians(-90.0), th_car, math.radians(-90.0))
-    pins.rotation_euler    = (math.radians(-90.0), th_car, math.radians(-90.0))
+    # Exakte Willis-Synchronisation (CW um +X): Traeger +1,5 deg/Frame, Sonne +7,5 deg/Frame (5:1),
+    # jeder einzelne Planet -4,0 deg/Frame (-112/42 = -8/3) um seinen eigenen Bolzen -> 0,000 deg Schlupf!
+    th_car = math.radians(i * 1.5)
+    th_sun = 5.0 * th_car
+    th_pl_rel = -(112.0 / 42.0) * th_car
+    sun.rotation_euler           = (th_sun, 0.0, 0.0)
+    carrier_pivot.rotation_euler = (th_car, 0.0, 0.0)
+    for po in planet_objs:
+        po.rotation_euler = (th_pl_rel, 0.0, 0.0)
 
     if not hero_only:
         fp = os.path.join(frame_dir, f"f_{i:03d}.png")
