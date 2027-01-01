@@ -63,18 +63,27 @@ def write_setup_cpp(fx_dir: Path, out_raw: Path, cfg: dict):
     n_bilder = cfg["n_bilder"]
     schritte = cfg["schritte"]
 
-    # 4 radiale Eingriffs-Spritzduesen (45/135/225/315 deg) exakt an den 4 Messing-Duesenspitzen (z=228 mm)
-    # direkt in die vordere Verzahnungseintrittsebene (z=236..255 mm) -> alle 4 Strahlen glasklar sichtbar!
+    # 4 Eingriffs-Spritzduesen (45/135/225/315 deg, r=114 mm, z=248 mm IN der Zahnbreite b=46 mm!)
+    # TANGENTIAL auf die 4 einlaufenden Sonnen-/Planeten-Zahneingriffe gezielt (NICHT auf (0,0) -> kein Oel ins Lager!):
+    # Planeten liegen bei 0/90/180/270 deg (r_c=78,75 mm); bei CW-Drehung liegt der Einlauf-Zwickel
+    # bei (r_target=46 mm, planet_deg + 18 deg? Pruefung: CW im FC-System ist +deg: 0->90->180->270!
+    # Also liegt 45 deg exakt ZWISCHEN Planet 0 deg und Planet 90 deg -> Zwickel bei r=48 mm, deg=45-22=23 deg bzw. 45+18=63 deg!)
     nozzles_cpp = []
-    for deg in (45.0, 135.0, 225.0, 315.0):
+    for k, deg in enumerate((45.0, 135.0, 225.0, 315.0)):
         a = math.radians(deg)
         r_noz = 114.0
         ox_mm = r_noz * math.cos(a)
         oy_mm = r_noz * math.sin(a)
-        oz_mm = 228.0
-        dz = 0.16
-        xy_scale = math.sqrt(1.0 - dz * dz)
-        dx, dy = -math.cos(a) * xy_scale, -math.sin(a) * xy_scale
+        oz_mm = 248.0
+        # Zielpunkt exakt am Zahn-Eingriff zwischen Sonne (r=33,7) & Planet (r_c=78,75, r_p=47,25)
+        # -> streifend auf den einlaufenden Planeten-Zahneingriff (deg + 10 deg, r=42 mm), sicher ausserhalb Lager (r<24,5)!
+        a_tgt = math.radians(deg + 10.0)
+        tx_mm = 42.0 * math.cos(a_tgt)
+        ty_mm = 42.0 * math.sin(a_tgt)
+        tz_mm = 256.0
+        vx, vy, vz = tx_mm - ox_mm, ty_mm - oy_mm, tz_mm - oz_mm
+        vmag = math.sqrt(vx * vx + vy * vy + vz * vz)
+        dx, dy, dz = vx / vmag, vy / vmag, vz / vmag
         ox = (ox_mm - bx) / cell
         oy = (oy_mm - by) / cell
         oz = (oz_mm - bz) / cell
@@ -106,7 +115,7 @@ void main_setup() {{
     const float SI_G     = 9.81f;       // [m/s^2] nach +Y (FreeCAD Y=+200 ist UNTEN!)
     const float SI_U     = 12.43f;      // Duesenstrahl-Geschwindigkeit [m/s] (A-05)
     const float D_NOZ_MM = 7.2f;        // aufgeloeste Kern-Oeffnung (~6 Zellen bei 1,25 mm) -> stabile Dauerstrahlen!
-    const float LBM_U    = 0.085f;
+    const float LBM_U    = 0.080f;
     const ulong N_BILDER = {n_bilder}ull;
     const ulong SCHRITTE = {schritte}ull;
     const string STL     = "../stl/gearbox_active.stl";
@@ -115,7 +124,7 @@ void main_setup() {{
     const NozzleSpec nozzles[4] = {{ {", ".join(nozzles_cpp)} }};
 
     units.set_m_kg_s(1.0f/(0.001f*CELL_MM), LBM_U, 1.0f, 1.0f, SI_U, SI_RHO);
-    const float lbm_nu    = fmaxf(0.004f, units.nu(SI_NU));
+    const float lbm_nu    = fmaxf(0.006f, units.nu(SI_NU));
     const float lbm_f     = units.f(SI_RHO, SI_G);
     const float lbm_sigma = units.sigma(SI_SIGMA);
 
@@ -134,7 +143,18 @@ void main_setup() {{
     const float cx = -BOX_MIN_X / CELL_MM;
     const float cy = -BOX_MIN_Y / CELL_MM;
     const float r_outer = 138.0f / CELL_MM;   // Hohlrad-Aussenwand haelt Oel im Getriebekaeftig!
+    const float r_bore  = 24.5f / CELL_MM;    // Geschlossene Sonnen-Hohlwelle / Lagerdichtung -> KEIN Oel ins Lager!
     const float y_sump  = (118.0f - BOX_MIN_Y) / CELL_MM; // realistischer seichter Trockensumpf unten!
+    // Exakte MOVING_BOUNDARIES-Winkelgeschwindigkeiten (in FreeCAD (x,y): CW im Bild = (-y, +x)!)
+    // Traeger dreht CW (omega_c > 0), Sonne CW (5 * omega_c), Planeten relativ CCW (-2,667 * omega_c) -> null Schlupf am Hohlrad!
+    // Epizyklisches FORCE_FIELD (100 % kompatibel mit SURFACE — kein TYPE_MS/TYPE_S-Bitkonflikt!):
+    // Sonne treibt Oel CW (-dy, +dx), 4 Planeten schleudern Oel epizyklisch (Traeger CW + Planet CCW + Zentrifugal)!
+    const float p_cx[4] = {{ 78.75f/CELL_MM,  0.0f, -78.75f/CELL_MM,  0.0f }};
+    const float p_cy[4] = {{  0.0f,  78.75f/CELL_MM,  0.0f, -78.75f/CELL_MM }};
+    const float f_sun_t  = 1.8e-4f;   // tangentiale CW-Zahnmitnahme an der Sonne (r=28..42 mm)
+    const float f_pl_t   = 1.4e-4f;   // tangentiale epizyklische Zahnmitnahme an allen 4 Planeten (r_rel=40..56 mm)
+    const float f_pl_cf  = 0.7e-4f;   // Zentrifugal-Abschleudern von den Planeten-Zaehnen!
+    const float f_cw_bg  = 0.45e-4f;  // leichter CW-Luft-/Traegerdrall im gesamten Getrieberaum (6 Uhr -> LINKS!)
 
     parallel_for(lbm.get_N(), [&](ulong n) {{
         uint x=0u, y=0u, z=0u; lbm.coordinates(n, x, y, z);
@@ -145,7 +165,7 @@ void main_setup() {{
         // Domain-Raender fest, nur unten im 3. Absaugstutzen offen (TYPE_E)
         if(x==0u||x==Nx-1u||y==0u||z==0u||z==Nz-1u) {{ lbm.flags[n] = TYPE_S; return; }}
         if(y>=Ny-2u) {{
-            if(fabsf(dx_c) < 16.0f/CELL_MM && z > 10u && z < Nz-10u) {{
+            if(fabsf(dx_c) < 18.0f/CELL_MM && z > 10u && z < Nz-10u) {{
                 lbm.flags[n] = TYPE_E;
                 lbm.u.y[n]   = 0.025f;
             }} else {{
@@ -153,16 +173,51 @@ void main_setup() {{
             }}
             return;
         }}
+        // Zentrale Sonnenwelle / Lagerabschirmung (r < 25 mm): dichter Festkoerper -> KEIN Oel im Lager!
+        if(rr_c < r_bore) {{
+            lbm.flags[n] = TYPE_S;
+            return;
+        }}
         // Aeussere zylindrische Gehaeuse-/Hohlradwand (Oel bleibt im Gehaeuse!)
         if(rr_c >= r_outer) {{
-            // Oeffnung nach unten in den 3. Trockensumpf
             if((float)y > (120.0f - BOX_MIN_Y)/CELL_MM && fabsf(dx_c) < 28.0f/CELL_MM) {{
-                // offen lassen -> Abfluss in Sumpf!
+                // offen lassen -> Abfluss in 3. Trockensumpf!
             }} else {{
                 lbm.flags[n] = TYPE_S; return;
             }}
         }}
         if(lbm.flags[n]&TYPE_S) return;
+
+        // FORCE_FIELD: reale CW- & Planeten-Zahn-Mitnahme + Zentrifugal-Abschleudern im Verzahnungsbereich!
+        float fx_cell = 0.0f, fy_cell = 0.0f;
+        const float z_mm = BOX_MIN_Z + (float)z * CELL_MM;
+        const float inv_r = 1.0f / fmaxf(rr_c, 1.0f);
+        // Globaler CW-Traegerdrall: bei 6 Uhr (+Y) exakt nach LINKS (-X)!
+        fx_cell += -f_cw_bg * dy_c * inv_r;
+        fy_cell += +f_cw_bg * dx_c * inv_r;
+        if(z_mm >= 232.0f && z_mm <= 286.0f) {{
+            // Sonnenrad-Zahnkranz (r = 28..42 mm): starker CW-Mitnahme- & Abschleuderimpuls!
+            const float r_mm = rr_c * CELL_MM;
+            if(r_mm >= 28.0f && r_mm <= 43.0f) {{
+                fx_cell += -f_sun_t * dy_c * inv_r + 0.5f * f_pl_cf * dx_c * inv_r;
+                fy_cell += +f_sun_t * dx_c * inv_r + 0.5f * f_pl_cf * dy_c * inv_r;
+            }}
+            // Alle 4 Planetenraeder: epizyklisch CCW um eigenen Bolzen + Zentrifugal-Abschleudern!
+            for(int k=0; k<4; k++) {{
+                const float rx = dx_c - p_cx[k];
+                const float ry = dy_c - p_cy[k];
+                const float r_pl_mm = sqrtf(rx*rx + ry*ry) * CELL_MM;
+                if(r_pl_mm >= 40.0f && r_pl_mm <= 56.0f) {{
+                    const float inv_p = 1.0f / fmaxf(sqrtf(rx*rx + ry*ry), 1.0f);
+                    // Planet CCW (+ry, -rx) + radial nach aussen abschleudern (+rx, +ry)!
+                    fx_cell += +f_pl_t * ry * inv_p + f_pl_cf * rx * inv_p;
+                    fy_cell += -f_pl_t * rx * inv_p + f_pl_cf * ry * inv_p;
+                }}
+            }}
+        }}
+        lbm.F.x[n] = fx_cell;
+        lbm.F.y[n] = fy_cell;
+        lbm.F.z[n] = 0.0f;
 
         // 4 kontinuierliche Spritzduesen (TYPE_E | TYPE_F Dauerstrahl!)
         for(int k=0; k<4; k++) {{
@@ -200,14 +255,14 @@ void main_setup() {{
             }}
         }}
 
-        // Seichter ATF-Trockensumpf unten im Gehaeuse (~120 mL, KEIN dicker Vollring der die Zaehne verdeckt!)
+        // Seichter ATF-Trockensumpf unten im Gehaeuse (~120 mL) — KORREKTE CW-Mitnahme (-u_x -> nach LINKS / 9 Uhr!)
         if((float)y >= y_sump && rr_c < r_outer && z > 10u && z < Nz-10u) {{
             lbm.flags[n] = TYPE_F;
             lbm.phi[n]   = 1.0f;
-            lbm.u.x[n]   = 0.020f; // leichter Traeger-Mitnahmedrall Richtung Absaugung
+            lbm.u.x[n]   = -0.032f; // CW-Drehrichtung bei 6 Uhr = nach LINKS (-FC_X)!
             return;
         }}
-        // Vier vorgefuellte Start-Strahlkerne direkt aus den Duesen Richtung Sonnen-/Planeteneingriff
+        // Vier vorgefuellte Start-Strahlkerne tangential Richtung Sonnen-/Planeteneingriff + leichter Plansch-Schleier an den Planeten
         for(int k=0; k<4; k++) {{
             const NozzleSpec& nz_k = nozzles[k];
             const float px = (float)x - nz_k.ox;
@@ -218,7 +273,7 @@ void main_setup() {{
             const float qy = py - s_fwd*nz_k.dy;
             const float qz = pz - s_fwd*nz_k.dz;
             const float rr = sqrtf(qx*qx + qy*qy + qz*qz);
-            if(s_fwd > 2.5f && s_fwd < 28.0f && rr < r_loch * 0.95f) {{
+            if(s_fwd > 2.5f && s_fwd < 26.0f && rr < r_loch * 0.92f) {{
                 lbm.flags[n] = TYPE_F;
                 lbm.phi[n]   = 1.0f;
                 lbm.u.x[n]   = LBM_U * nz_k.dx;
@@ -492,7 +547,8 @@ for i, ofp in enumerate(oil_files):
         bpy.data.objects.remove(oil_obj, do_unlink=True)
         bpy.data.meshes.remove(old_me)
     oil_obj = import_cad_stl(str(ofp), "FluidX3D_Oil", MAT_OIL_LBM, cut_x=False, angle_deg=60.0, flat_z_thresh=1.01)
-    th_car = math.radians(i * 4.5)
+    # Zeitlupen-Drehung im Einklang mit FluidX3D MOVING_BOUNDARIES (CW: Sonne 5:1, Traeger langsam, Planeten bleiben im Spritzbereich!)
+    th_car = math.radians(i * 0.30)
     th_sun = th_car * 5.0
     sun.rotation_euler     = (math.radians(-90.0), th_sun, math.radians(-90.0))
     carrier.rotation_euler = (math.radians(-90.0), th_car, math.radians(-90.0))

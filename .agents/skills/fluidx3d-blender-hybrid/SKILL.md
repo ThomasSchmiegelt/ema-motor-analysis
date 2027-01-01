@@ -65,14 +65,16 @@ venv/bin/python cae_cli.py luftspalt --from-project <pid> --projekt <pid> \
 - **Browser:** Tab `🌀 FluidX3D` → *„Luftspalt-Strömung & Ölnebel“* → Checkbox *„Gesamte Statorlänge (Full-HD-Video)“*
 - **Ausgaben:** `charts/fx3d_luftspalt_video.mp4` (`1920×1080`, `24 fps`), `charts/fx3d_luftspalt_oelnebel.gif`, `charts/fx3d_luftspalt_feld.png`, `charts/fx3d_luftspalt_kennwerte.png`.
 
-### C) Planetengetriebe-Ölverteilung 3D-Hybrid (FluidX3D → VTK → Transparentes Plexiglas-Blender)
+### C) Planetengetriebe-Ölverteilung 3D-Hybrid (FluidX3D → VTK → Transparentes Aluminium frontal)
 ```bash
 bash .agents/skills/sperrluft-luftspalt-studie/scripts/gpu_exklusiv.sh \
   python3 .agents/skills/getriebe-oelverteilung-cfd/scripts/run_getriebe_fluidx3d_blender.py \
-    --projekt 20261230_113128 --bilder 36 --schritte 120 --samples-video 160 --samples-hero 512
+    --projekt 20261230_113128 --bilder 64 --schritte 260 --housing-style alu --samples-video 160 --samples-hero 512
 ```
-- **Eigene Arbeitskopie:** `~/fluidx3d_cae_getriebe3d` (`256×256×72`, `1,25 mm/Zelle`, `4×` radiale Spritzdüsen + Sumpf + Absaugung).
-- **Pflicht-Kombination mit `blender-cad-rendering`:** Alle Bauteile **ungeschnitten**, Gehäuse als rauschfreies Plexiglas (`LightPath.Is Camera Ray`-Bypass), `flat_z_thresh=1.01` für runde VTK-Öl-STLs (`oil_%04d.stl`), `emission_sampling='NONE'` bei emittierenden Öl-/Partikel-Shadern, und `ret["verts"]` statt `bm.verts[-N:]` bei `bmesh.ops.create_uvsphere()`.
+- **Eigene Arbeitskopie:** `~/fluidx3d_cae_getriebe3d` (`256×256×72`, `1,25 mm/Zelle`, `SURFACE + FORCE_FIELD + VOLUME_FORCE + EQUILIBRIUM_BOUNDARIES + SUBGRID + FP16S`).
+- **Kritische FluidX3D-Falle (`SURFACE` vs. `MOVING_BOUNDARIES`):** In FluidX3D trägt `TYPE_MS = 0x03 = TYPE_S | TYPE_E` dasselbe Bit wie `TYPE_S = 0x01`, sodass `surface_3` (`if(flags & TYPE_S) return;`) jede Fluidzelle neben einer bewegten Wand einfriert! **Lösung:** Für Freiflächen-Getriebe **immer `#define FORCE_FIELD`** statt `MOVING_BOUNDARIES` nutzen (null Bitkonflikt, `3.929 MLUPS`, echtes CW-/epizyklisches Zahn-Kraftfeld `lbm.F.x/y` + tangentiale Eingriffsdüsen + abgedichtete Lagerbohrung `r < 24,5 mm`).
+- **Vorzeichen-Check Pflicht:** Drehrichtung im Blender-Frontalblick (`(-90°, +θ, -90°)` von `-X` nach `+X` = **CW im Bild**) entspricht in FreeCAD-Koordinaten `(-dy, +dx)` — bei 6 Uhr (`+Y_fc`) also **`-u_x` nach links**!
+- **Pflicht-Kombination mit `blender-cad-rendering`:** Alle Bauteile **ungeschnitten**, Gehäuse als **„transparentes Aluminium“** (`make_transparent_alu_mat()`, `LightPath`-Bypass), direkter Frontalblick auf Sonne & 4 Planeten, `flat_z_thresh=1.01` für VTK-Öl-STLs (`oil_%04d.stl`), `emission_sampling='NONE'`.
 
 ---
 

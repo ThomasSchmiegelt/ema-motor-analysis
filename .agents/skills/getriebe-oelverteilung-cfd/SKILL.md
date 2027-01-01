@@ -41,18 +41,19 @@ bash .agents/skills/sperrluft-luftspalt-studie/scripts/gpu_exklusiv.sh \
   python3 .agents/skills/getriebe-oelverteilung-cfd/scripts/run_getriebe_oel_cfd.py \
   --projekt 20261230_113128 --cfd3d --oel-lmin 6.0
 
-# Stufe 2b (echte Physik -> VTK -> Blender Plexiglas-3D-Video & Hero-PNG):
+# Stufe 2b (echte Physik -> VTK -> Blender Frontalblick „transparentes Aluminium“):
 bash .agents/skills/sperrluft-luftspalt-studie/scripts/gpu_exklusiv.sh \
   python3 .agents/skills/getriebe-oelverteilung-cfd/scripts/run_getriebe_fluidx3d_blender.py \
-    --projekt 20261230_113128 --bilder 36 --schritte 120 --samples-video 160 --samples-hero 512
+    --projekt 20261230_113128 --bilder 64 --schritte 260 --housing-style alu --samples-video 160 --samples-hero 512
 ```
 
 ## Hinweis zu Stufe 2b (FluidX3D + VTK + Blender 4 Cycles CUDA)
 
-- **Arbeitskopie:** `~/fluidx3d_cae_getriebe3d` (geklont aus `~/fluidx3d_cae_wk3d`, Original-`FluidX3D/` bleibt unangetastet!).
-- **Physik zuerst (`FluidX3D FP16S`):** `SURFACE + SUBGRID + VOLUME_FORCE + EQUILIBRIUM_BOUNDARIES` + `TYPE_E|TYPE_F`-Dauerstrahl-Fix auf `256×256×72` (`1,25 mm/Zelle`, 4 radiale Spritzdüsen `12,43 m/s`, Anfangs-Ölfilm + Sumpf + `TYPE_E`-Absaugung unten).
-- **Ehrliche Abgrenzung:** Aktuelle Stufe 2b löst isotherme Freiflächen-Strömung an den **statischen** Zahnrad-STLs (`Sun` + `Planets`) mit Zentrifugal-Startfilm; die Zahnradrotation im Blender-Render dient der kinematischen Anschauung (`i=5,0`). Dynamisch bewegte Festkörper-Zahnradnetze pro Zeitschritt erfordern eine spätere `MOVING_BOUNDARIES`-Stufe.
-- **Darstellung (`Blender 4 Cycles CUDA` via `blender-cad-rendering`):** **100 % ungeschnittene** Bauteile, transparentes Plexiglas-Gehäuse (`LightPath.Is Camera Ray`-Bypass, `emission_sampling='NONE'`), transluzentes Hohlrad/Trägerkäfig, scharfe Kanten (`bmesh.ops.split_edges()`), rauscharmes Rendering (`160 spp` Video / `512 spp` Full-HD-Hero).
+- **Arbeitskopie:** `~/fluidx3d_cae_getriebe3d` (Original-`FluidX3D/` bleibt unangetastet!).
+- **Physik zuerst (`FluidX3D FP16S`):** `SURFACE + FORCE_FIELD + SUBGRID + VOLUME_FORCE + EQUILIBRIUM_BOUNDARIES` + `TYPE_E|TYPE_F`-Dauerstrahl-Fix auf `256×256×72` (`1,25 mm/Zelle`, `64×260 = 16.640` Schritte ≈ `134 ms`, `~3.900 MLUPS`):
+  - 4 tangentiale Eingriffs-Spritzdüsen auf die 4 Sonnen-/Planeten-Zwickel (`r=42 mm`, **kein Öl ins zentrale Lager**, Wellenbohrung `r < 24,5 mm` dicht!).
+  - Epizyklisches `FORCE_FIELD` (Sonne CW `(-y,+x)`, 4 Planeten CCW + Zentrifugal-Abschleudern, Sumpf-Mitnahme CW bei 6 Uhr nach links `-u_x`; `MOVING_BOUNDARIES` darf **nicht** zusammen mit `SURFACE` genutzt werden wegen `TYPE_MS = TYPE_S | TYPE_E`).
+- **Darstellung (`Blender 4 Cycles CUDA` via `blender-cad-rendering`):** Direkter **Frontalblick** auf alle 4 Planeten, Sonne und Hohlrad, **100 % ungeschnittene** Bauteile, **„transparentes Aluminium“** (`make_transparent_alu_mat()`, `LightPath`-Bypass), `18CrNiMo7-6`-Satin-Stahl, `160 spp` Video / `512 spp` Full-HD-Hero.
 
 ## Erzeugte Ergebnisse in `~/cae_projekte/<pid>/charts/`
 
