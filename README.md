@@ -187,6 +187,47 @@ the smooth FreeCAD copper Hairpin crowns, M270 stator stack and machined aluminu
 ring in **62.9 s** (`1,358 mm³` continuous oil volume, `10,489` wetted copper cells;
 isothermal wetting proxy — thermal HTC comes from OpenFOAM).*
 
+### 200 kW / 20,000 RPM 3-in-1 E-Axle: Planetary Gearbox Oil-Ramp CFD (0 → 20,000 RPM) & Local CPU Voice
+
+The 45-part integrated **200 kW / 800 V 3-in-1 E-Axle** (`20261230_113128`, `130.3 kg`,
+`0.000 mm³` interference across 47 collision checks) combines a 2.5D stamped-lamination
+oil-cooled PMSM (`r = 71 mm` counterflow rotor oil channels + hollow-shaft centrifugal air
+curtain `IK-04` saving `9.8–17.9 kW`), a series water-cooled 800 V SiC inverter (`4 mm`
+direct-sintered pin-fins → internal `Ø 16 mm` O-ring bridge → 6-channel stator jacket,
+`T_j,SiC = 99.4 °C`), and a coaxial planetary gearbox (`i = 5.000`, `z_S = 28`,
+`4× z_P = 42`, `z_H = 112`, `m = 2.25 mm`, `b = 46 mm`, `18CrNiMo7-6`). Across 8 coupled
+multiphysics packages (`A-01..A-08`), **29 / 30 gates pass** (sole open item: 4-step
+skewed torque ripple `6.43 %` vs. `5 %` target).
+
+<p align="center">
+  <img src="docs/bilder/getriebe_oelverteilung_3d_alu_rampe.gif" width="52%" alt="Animated 0 to 20,000 RPM planetary gearbox oil-splash CFD ramp (FluidX3D GPU LBM + VTK + Blender 4 transparent aluminum, 7 o'clock oil scraper and 6 o'clock dry-sump suction)">
+  <img src="docs/bilder/eachse_3in1_cutaway_still.jpg" width="46%" alt="1920x1080 Blender 4 Cycles cutaway render of the 45-part 200 kW 800 V 3-in-1 E-Axle with uncut internal gears, rotor, hairpin windings and 800 V SiC inverter">
+</p>
+
+*Left: **30-second Full-HD speed ramp (`0 → 20,000 rpm` sun / `0 → 4,000 rpm` carrier,
+3 carrier / 15 sun revolutions)** computed via the reusable Muse-/PI-ready skill
+[getriebe-oelverteilung-cfd](.agents/skills/getriebe-oelverteilung-cfd/SKILL.md)
+(`--preset rampe30s --kompakt`, **6 / 6 JSON gates PASS**, full-res still
+[getriebe_oelverteilung_3d_alu_still.jpg](docs/bilder/getriebe_oelverteilung_3d_alu_still.jpg)).
+To avoid static gear-tooth oil imprints and the FluidX3D `TYPE_MS`/`SURFACE` bit conflict,
+4 orbiting planet epicyclic force fields (`FORCE_FIELD`, `lbm.F.write_to_device()`,
+`2,799 MLUPS`, `256×256×72`) are synchronized per frame with exact **Willis kinematics**
+in Blender (`0.000°` tooth slip), viewed frontally through **transparent aluminum**
+([blender-cad-rendering](.agents/skills/blender-cad-rendering/SKILL.md), `bmesh.ops.split_edges()`,
+`LightPath` bypass, no OIDN). A **7 o'clock oil scraper** and active **6 o'clock dry-sump
+suction** (`Sump_SuctionManifold`, highlighted blue) hold steady mass equilibrium at
+**`184 mL`** (`< 650 W` dry-sump loss vs. `8.49 kW` wet-sump churning). Honest scope note:
+the CFD force field includes helical axial oil pumping (`β = 18°`, `F_ax = F_t · tan β`),
+while the current CAD tooth STLs and `A-06` mechanics are still spur gears (`β = 0°`,
+tracked as research focus `S36` in the knowledge graph). Right: Full-HD cutaway of the
+complete 45-part 3-in-1 E-Axle (`640 spp`, uncut internals).*
+
+- **Offline CPU Voice Control (`0 MB VRAM`):** Both the `cae_orchestrator` agent/mobile UI
+  (`https://<host>:5443/m`) and the interactive knowledge graph (`1,239` nodes, `S01..S36`,
+  `PF01..PF28`, `https://<host>:8768/`) integrate local German STT/TTS via `pi-speech`
+  (`Parakeet TDT 0.6B v3` + `Supertonic 3`, ~0.8 s round-trip) with a hands-free VAD
+  conversation mode — leaving 100 % of RTX 3090 VRAM free for Ollama, FluidX3D and Blender.
+
 ## Subprojects
 
 | Folder | What | Stack | Start |

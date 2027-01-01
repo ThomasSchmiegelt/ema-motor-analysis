@@ -196,6 +196,46 @@ CPU-Mantaflow), **VTK** extrahiert 61 volumenbewahrend geglättete 3D-Öl-Isofl�
 Alu-Spritzring in **62,9 s** (`1.358 mm³` Ölvolumen, `10.489` benetzte Kupferzellen;
 isothermer Benetzungs-Proxy — der lokale HTC kommt weiter aus OpenFOAM).*
 
+### 200-kW / 20.000-rpm 3-in-1-E-Achse: Getriebe-Ölrampe (0 → 20.000 1/min) & lokale CPU-Sprache
+
+Die 45-teilige integrierte **200-kW- / 800-V-3-in-1-E-Achse** (`20261230_113128`, `130,3 kg`,
+`0,000 mm³` Durchdringung über 47 Kollisionsprüfungen) vereint eine ölgekühlte PMSM mit
+**2.5D-Stanzpaket-Gegenstromkanälen** (`r = 71 mm` + Hohlwellen-Sperrluftvorhang `IK-04`,
+spart `9,8–17,9 kW` Luftspaltverluste), einen in Reihe wassergekühlten 800-V-SiC-Inverter
+(`4 mm` Direct-Sintered Pin-Fins → interner `Ø 16 mm`-O-Ring-Kanal → 6-Kanal-Stator-Wassermantel,
+`T_j,SiC = 99,4 °C`) und ein koaxiales Planetengetriebe (`i = 5,000`, `z_S = 28`,
+`4× z_P = 42`, `z_H = 112`, `m = 2,25 mm`, `b = 46 mm`, `18CrNiMo7-6`). Über 8 gekoppelte
+Multiphysik-Pakete (`A-01..A-08`) bestehen **29 / 30 Gates** (einzig offen: 4-Stufen-Drehmomentwelligkeit
+`6,43 %` statt `< 5 %`).
+
+<p align="center">
+  <img src="docs/bilder/getriebe_oelverteilung_3d_alu_rampe.gif" width="52%" alt="Animierte 0 bis 20.000 1/min Planetengetriebe-Öl-CFD-Rampe (FluidX3D GPU LBM + VTK + Blender 4 transparentes Aluminium, 7-Uhr-Ölabstreifer und 6-Uhr-Trockensumpf-Absaugung)">
+  <img src="docs/bilder/eachse_3in1_cutaway_still.jpg" width="46%" alt="1920x1080 Blender-4-Cycles-Vollschnitt der 45-teiligen 200-kW-800-V-3-in-1-E-Achse mit ungeschnittenen Innenteilen">
+</p>
+
+*Links: **30-Sekunden-Full-HD-Drehzahlrampe (`0 → 20.000 1/min` Sonne / `0 → 4.000 1/min`
+Träger, 3 Träger- / 15 Sonnenumdrehungen)** gerechnet über den Muse-/PI-tauglichen Skill
+[getriebe-oelverteilung-cfd](.agents/skills/getriebe-oelverteilung-cfd/SKILL.md)
+(`--preset rampe30s --kompakt`, **6 / 6 JSON-Gates PASS**, Full-HD-Standbild
+[getriebe_oelverteilung_3d_alu_still.jpg](docs/bilder/getriebe_oelverteilung_3d_alu_still.jpg)).
+Statt statischer Planeten-Voxelisierung (Sägezahn-Abdruck!) und `TYPE_MS`/`SURFACE`-Konflikt
+wird ein epizyklisches `FORCE_FIELD` (`lbm.F.write_to_device()`, `2.799 MLUPS`, `256×256×72`)
+pro Frame synchron zur exakten **Willis-Kinematik** in Blender (`0,000°` Zahnschlupf) nachgeführt —
+frontal gerendert durch **„transparentes Aluminium“** ([blender-cad-rendering](.agents/skills/blender-cad-rendering/SKILL.md),
+`bmesh.ops.split_edges()`, `LightPath`-Bypass, ohne OIDN). Ein **7-Uhr-Ölabstreifer** und eine
+aktive **6-Uhr-Trockensumpf-Absaugung** (`Sump_SuctionManifold`, blau hervorgehoben) halten ein
+stabiles Massengleichgewicht bei **`184 mL`** (`< 650 W` Trockensumpf vs. `8,49 kW` Nasssumpf-Planschen).
+Ehrliche Modellgrenze: Das CFD-Kraftfeld bildet die axiale Ölpumpwirkung einer Schrägverzahnung
+(`β = 18°`, `F_ax = F_t · tan β`) ab; die aktuellen CAD-Zahnrad-STLs und `A-06` sind derzeit noch
+geradverzahnt (`β = 0°`, als neuer Forschungsschwerpunkt `S36` im Wissensgraphen hinterlegt).
+Rechts: Full-HD-Schnittbild der kompletten 45-teiligen 3-in-1-E-Achse (`640 spp`, ungeschnittene Innenteile).*
+
+- **Lokale CPU-Sprachsteuerung (`0 MB VRAM`):** Sowohl die `cae_orchestrator`-Agenten-/Handy-Oberfläche
+  (`https://<host>:5443/m`) als auch der interaktive Wissensgraph (`1.239` Knoten, `S01..S36`,
+  `PF01..PF28`, `https://<host>:8768/`) integrieren lokales Deutsch-STT/TTS über `pi-speech`
+  (`Parakeet TDT 0.6B v3` + `Supertonic 3`, ~0,8 s Roundtrip) inkl. freihändigem VAD-Gesprächsmodus —
+  100 % des RTX-3090-VRAMs bleiben frei für Ollama, FluidX3D und Blender.
+
 ## Teilprojekte
 
 | Ordner | Was | Stack | Start |
