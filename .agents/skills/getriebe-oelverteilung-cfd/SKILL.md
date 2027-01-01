@@ -41,18 +41,21 @@ bash .agents/skills/sperrluft-luftspalt-studie/scripts/gpu_exklusiv.sh \
   python3 .agents/skills/getriebe-oelverteilung-cfd/scripts/run_getriebe_oel_cfd.py \
   --projekt 20261230_113128 --cfd3d --oel-lmin 6.0
 
-# Stufe 2b (echte Physik -> VTK -> Blender Frontalblick „transparentes Aluminium“, 10 s Full-HD 360°-Umlauf):
+# Stufe 2b (echte Physik -> VTK -> Blender Frontalblick „transparentes Aluminium“, 30 s Full-HD Rampe 0->20.000 1/min):
 bash .agents/skills/sperrluft-luftspalt-studie/scripts/gpu_exklusiv.sh \
   python3 .agents/skills/getriebe-oelverteilung-cfd/scripts/run_getriebe_fluidx3d_blender.py \
-    --projekt 20261230_113128 --bilder 160 --schritte 150 --fps 16 --deg-per-frame 2.25 \
-    --res-x 1920 --res-y 1080 --samples-video 128 --samples-hero 512 --housing-style alu \
-    --out-mp4 getriebe_oelverteilung_3d_alu_10s_1080p.mp4
+    --projekt 20261230_113128 --bilder 360 --schritte 110 --fps 12 --deg-per-frame 6.0 \
+    --rpm-start 0 --rpm-end 20000 --helix-deg 18.0 --d-noz-mm 6.6 --lbm-u-jet 0.048 \
+    --res-x 1920 --res-y 1080 --samples-video 96 --samples-hero 512 --housing-style alu \
+    --out-mp4 getriebe_oelverteilung_3d_alu_30s_0_20krpm_1080p.mp4
 ```
 
 ## Hinweis zu Stufe 2b (FluidX3D + VTK + Blender 4 Cycles CUDA)
 
 - **Arbeitskopie:** `~/fluidx3d_cae_getriebe3d` (Original-`FluidX3D/` bleibt unangetastet!).
-- **Physik zuerst (`FluidX3D FP16S`):** `SURFACE + FORCE_FIELD + SUBGRID + VOLUME_FORCE + EQUILIBRIUM_BOUNDARIES` + `TYPE_E|TYPE_F`-Dauerstrahl-Fix auf `256×256×72` (`1,25 mm/Zelle`, `160×150 = 24.000` Schritte ≈ `193 ms`, `~2.740 MLUPS`, `~41 s` GPU-Laufzeit):
+- **Physik zuerst (`FluidX3D FP16S`):** `SURFACE + FORCE_FIELD + SUBGRID + VOLUME_FORCE + EQUILIBRIUM_BOUNDARIES` + `TYPE_E|TYPE_F`-Dauerstrahl-Fix auf `256×256×72` (`1,25 mm/Zelle`, `360×110 = 39.600` Schritte ≈ `319 ms`, `~2.800 MLUPS`, `~67 s` GPU-Laufzeit):
+  - **Drehzahlrampe `0 → 20.000 1/min` (`--rpm-start 0 --rpm-end 20000`):** Zahnmitnahme skaliert `~n`, Zentrifugalschleudern `~n²`, axiale Ölpumpwirkung der Schrägverzahnung `~n · tan(β)` (`--helix-deg 18.0` im CFD-Kraftfeld; ehrlicher Hinweis: CAD-STLs `Gearbox_*.stl` & `A-06` sind derzeit noch geradverzahnt `β = 0°`!). Live-Drehzahl-HUD wird per `ffmpeg` eingebrannt.
+  - **Schlanker Trockensumpf + 7-Uhr-Ölabstreifer + aktive 6-Uhr-Absaugung:** Reduzierte Einspritzmenge (`Ø 6,6 mm`, `U = 0,048`), tangentialer `TYPE_S`-Ölabstreifer bei 7 Uhr (`x ∈ [-40,-33] mm, y ∈ [115,134] mm`) und aktiver 6-Uhr-Saugtrichter in das blau hervorgehobene `Sump_SuctionManifold` erreichen **exaktes Massengleichgewicht (`~184 mL`, `im_sumpf = 2.175` Zellen)** ohne Überflutung.
   - **Keine statische Voxelisierung umlaufender Zahnräder!** Statisch gevoxelte `Gearbox_Planets.stl` (`0°/90°/180°/270°`) erzeugen in den ersten Frames einen künstlichen **Sägezahn-Abdruck im Öl**, der in der Luft stehen bleibt, sobald sich die Planeten weiterdrehen. Stattdessen nur glatte achsensymmetrische Festkörper (`r < 24,5 mm` dichte Lagerbohrung, `r <= 31,2 mm` Sonnenkern in der Zahnbreite, `r >= 129,5 mm` Hohlrad-Fußkreis mit 6-Uhr-Trockensumpf-Abfluss).
   - **Pro Frame mit Blender synchronisiertes, umlaufendes `FORCE_FIELD` (`lbm.F.write_to_device()`):** Vor jedem Frame-Schritt `k` werden die 4 Planeten-Kraftfelder auf exakt `th_mid = (k - 0,5) · DEG_PER_FRAME` verschoben (identisch zu Blenders Willis-Kinematik `CarrierPivot +θ`, `Sun +5θ`, `Planet_m -112/42·θ` → `0,000°` Zahnschlupf; bei `160 × 2,25°` genau `360°` Trägerumlauf!).
   - **Kraftfreie, abrissfeste Spritzdüsen (`SURFACE`-Regel):** Die 4 Düsen (`r = 124 mm`, `z = 232 mm` am Messing-Spritzring, `Ø 7,4 mm` ≈ `6` Zellen) **vor** `r_outer` initialisieren und ihre Mündungszone (`s_back ∈ [-5, 6,5]`) im `update_orbiting_force_field()` **zwingend kraftfrei** halten — sonst drückt ein vorbeiziehendes Planeten-Kraftfeld den `TYPE_E|TYPE_F`-Strahl ab Frame ~20 komplett ab!
