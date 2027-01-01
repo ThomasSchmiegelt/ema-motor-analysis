@@ -240,6 +240,7 @@ button.klein[aria-pressed="true"]{background:var(--akzent-tief);border-color:var
       <button id="m-orb" onclick="mSpracheTippen()" style="width:112px;height:112px;border-radius:50%;border:2px solid #4ea1f3;background:#162436;color:#fff;font-size:36px;cursor:pointer;box-shadow:0 0 24px rgba(78,161,243,.28)">🎙️</button>
       <div id="m-orb-txt" style="margin-top:10px;font-size:14px;color:var(--schrift)">Antippen zum Sprechen</div>
       <div style="margin-top:12px;display:flex;gap:8px;justify-content:center;flex-wrap:wrap">
+        <button class="klein" id="m-gespraech" onclick="mGespraechToggle()" style="border-color:#56c27b">💬 Gesprächsmodus</button>
         <label style="display:flex;align-items:center;gap:6px;font-size:13px">
           <input type="checkbox" id="m-vorlesen" checked> Antworten vorlesen
         </label>
@@ -765,6 +766,104 @@ async function start() {
 // ── Smartphone-Sprachagent (PI + pi-speech CPU) ───────────────────────────────
 let M_REC = null, M_CHUNKS = [], M_AUDIO = null, M_POLL = null, M_AB = 0, M_LETZTE_ANTW = '';
 let M_AKT_TEXT = '', M_INIT = false;
+let M_GESPRAECH = false, M_STREAM = null, M_ACTX = null, M_ANALYSER = null, M_VAD_T = null;
+let M_VAD_SPK = false, M_VAD_SIL = 0, M_VAD_VOI = 0, M_BUSY = false;
+
+async function mGespraechToggle() {
+  const b = document.getElementById('m-gespraech'), ot = document.getElementById('m-orb-txt'), orb = document.getElementById('m-orb');
+  if (M_GESPRAECH) {
+    M_GESPRAECH = false; M_BUSY = false; M_VAD_SPK = false;
+    if (M_VAD_T) { clearInterval(M_VAD_T); M_VAD_T = null; }
+    if (M_REC && M_REC.state === 'recording') { try { M_REC.stop(); } catch (e) {} }
+    if (M_STREAM) { M_STREAM.getTracks().forEach(t => t.stop()); M_STREAM = null; }
+    if (M_ACTX) { try { M_ACTX.close(); } catch (e) {} M_ACTX = null; M_ANALYSER = null; }
+    mAudioStopp();
+    if (b) { b.textContent = '💬 Gesprächsmodus'; b.style.background = ''; }
+    if (orb) { orb.textContent = '🎙️'; orb.style.background = '#162436'; orb.style.borderColor = '#4ea1f3'; }
+    if (ot) ot.textContent = 'Antippen zum Sprechen';
+    return;
+  }
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+    melden('m-spr-warn', 'warn', 'Für den Gesprächsmodus bitte per HTTPS öffnen: https://' + location.hostname + ':5443/m?t=…');
+    return;
+  }
+  try {
+    M_STREAM = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+    M_ACTX = new (window.AudioContext || window.webkitAudioContext)();
+    const src = M_ACTX.createMediaStreamSource(M_STREAM);
+    M_ANALYSER = M_ACTX.createAnalyser(); M_ANALYSER.fftSize = 1024;
+    src.connect(M_ANALYSER);
+    M_GESPRAECH = true; M_BUSY = false; M_VAD_SPK = false; M_VAD_SIL = 0; M_VAD_VOI = 0;
+    if (b) { b.textContent = '🟢 Gespräch aktiv (Aus)'; b.style.background = '#16452e'; }
+    if (orb) { orb.textContent = '🟢'; orb.style.background = '#123a29'; orb.style.borderColor = '#56c27b'; }
+    if (ot) ot.textContent = '🟢 Gesprächsmodus aktiv — sprich einfach los';
+    mVorlesen('Gesprächsmodus ist aktiv. Ich höre zu.', true);
+    const buf = new Float32Array(M_ANALYSER.fftSize);
+    M_VAD_T = setInterval(() => {
+      if (!M_GESPRAECH || !M_ANALYSER) return;
+      if (M_BUSY || M_AUDIO) { M_VAD_VOI = 0; M_VAD_SIL = 0; return; }
+      M_ANALYSER.getFloatTimeDomainData(buf);
+      let s = 0; for (let i = 0; i < buf.length; i++) s += buf[i] * buf[i];
+      const rms = Math.sqrt(s / buf.length);
+      if (!M_VAD_SPK) {
+        if (rms > 0.020) {
+          M_VAD_VOI += 70;
+          if (M_VAD_VOI >= 180) { M_VAD_SPK = true; M_VAD_SIL = 0; mStartSegment(); }
+        } else M_VAD_VOI = Math.max(0, M_VAD_VOI - 70);
+      } else {
+        if (rms < 0.013) {
+          M_VAD_SIL += 70;
+          if (M_VAD_SIL >= 1350) {
+            M_VAD_SPK = false; M_VAD_VOI = 0;
+            if (M_REC && M_REC.state === 'recording') M_REC.stop();
+          }
+        } else M_VAD_SIL = 0;
+      }
+    }, 70);
+  } catch (e) {
+    melden('m-spr-warn', 'fehler', 'Mikrofon abgelehnt: ' + e.message);
+  }
+}
+
+function mStartSegment() {
+  if (!M_STREAM || (M_REC && M_REC.state === 'recording')) return;
+  const orb = document.getElementById('m-orb'), ot = document.getElementById('m-orb-txt');
+  M_CHUNKS = [];
+  const mime = MediaRecorder.isTypeSupported('audio/webm;codecs=opus') ? 'audio/webm;codecs=opus'
+             : (MediaRecorder.isTypeSupported('audio/mp4') ? 'audio/mp4' : '');
+  M_REC = mime ? new MediaRecorder(M_STREAM, { mimeType: mime }) : new MediaRecorder(M_STREAM);
+  M_REC.ondataavailable = ev => { if (ev.data && ev.data.size > 0) M_CHUNKS.push(ev.data); };
+  M_REC.onstop = async () => {
+    if (!M_GESPRAECH) return;
+    M_BUSY = true;
+    if (orb) { orb.textContent = '⏳'; orb.style.background = '#3a2f0b'; orb.style.borderColor = '#facc15'; }
+    if (ot) ot.textContent = '⏳ Erkenne Sprache …';
+    const blob = new Blob(M_CHUNKS, { type: M_REC.mimeType || 'audio/webm' });
+    const fd = new FormData();
+    fd.append('audio', blob, (M_REC.mimeType || '').includes('mp4') ? 'mic.mp4' : 'mic.webm');
+    try {
+      const d = await (await fetch('/sprache/hoeren', { method: 'POST', headers: { 'X-Mobil-Token': TOKEN }, body: fd })).json();
+      const txt = (d && d.ok ? (d.text || '') : '').trim();
+      if (!txt) {
+        M_BUSY = false;
+        if (orb) { orb.textContent = '🟢'; orb.style.background = '#123a29'; orb.style.borderColor = '#56c27b'; }
+        if (ot) ot.textContent = '🟢 Hört zu …';
+        return;
+      }
+      if (/^(?:gespräch\s+beenden|gespraech\s+beenden|stopp?|ruhe|ende)[.! ]*$/i.test(txt)) {
+        mGespraechToggle();
+        return;
+      }
+      mVorlesen('Verstanden, ich bearbeite deine Frage jetzt.', true);
+      await mFrageSenden(txt);
+    } catch (e) {
+      M_BUSY = false;
+    }
+  };
+  M_REC.start();
+  if (orb) { orb.textContent = '🔴'; orb.style.background = '#7a1f2b'; orb.style.borderColor = '#ff6b7a'; }
+  if (ot) ot.textContent = '🔴 Sprich jetzt (Pause sendet automatisch)…';
+}
 
 function mAudioStopp() {
   if (M_AUDIO) { try { M_AUDIO.pause(); M_AUDIO.currentTime = 0; } catch (e) {} M_AUDIO = null; }
@@ -782,29 +881,42 @@ function mChatBlase(wer, txt) {
   c.prepend(d);
 }
 
-async function mVorlesen(txt) {
+async function mVorlesen(txt, istStatus) {
   const chk = document.getElementById('m-vorlesen');
-  if (!chk || !chk.checked || !txt) return;
+  if (!chk || !chk.checked || !txt) {
+    if (!istStatus && M_GESPRAECH) M_BUSY = false;
+    return;
+  }
   mAudioStopp();
-  const ot = document.getElementById('m-orb-txt'), stp = document.getElementById('m-stopp');
+  const ot = document.getElementById('m-orb-txt'), stp = document.getElementById('m-stopp'), orb = document.getElementById('m-orb');
   if (ot) ot.textContent = '🔊 Erzeuge Sprachausgabe …';
   try {
     const r = await fetch('/sprache/sprechen', {
       method: 'POST', headers: kopf(),
       body: JSON.stringify({ text: txt, language: 'de', speed: 1.05 })
     });
-    if (!r.ok) { if (ot) ot.textContent = 'Antippen zum Sprechen'; return; }
+    if (!r.ok) { if (!istStatus) M_BUSY = false; if (ot) ot.textContent = 'Antippen zum Sprechen'; return; }
     const url = URL.createObjectURL(await r.blob());
     M_AUDIO = new Audio(url);
     if (stp) stp.style.display = '';
+    if (orb && M_GESPRAECH) { orb.textContent = '🔊'; orb.style.background = '#1b3556'; orb.style.borderColor = '#4ea1f3'; }
     if (ot) ot.textContent = '🔊 PI spricht … (Stopp zum Unterbrechen)';
     M_AUDIO.onended = () => {
       URL.revokeObjectURL(url); M_AUDIO = null;
       if (stp) stp.style.display = 'none';
-      if (ot) ot.textContent = 'Antippen zum Sprechen';
+      if (M_GESPRAECH) {
+        if (!istStatus) {
+          M_BUSY = false;
+          if (orb) { orb.textContent = '🟢'; orb.style.background = '#123a29'; orb.style.borderColor = '#56c27b'; }
+          if (ot) ot.textContent = '🟢 Hört wieder zu …';
+        }
+      } else {
+        if (ot) ot.textContent = 'Antippen zum Sprechen';
+      }
     };
     await M_AUDIO.play();
   } catch (e) {
+    if (!istStatus) M_BUSY = false;
     if (ot) ot.textContent = 'Tippen zum Abspielen (' + e.message + ')';
   }
 }

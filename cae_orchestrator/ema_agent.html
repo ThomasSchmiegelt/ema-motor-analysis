@@ -380,8 +380,9 @@
                 background:var(--bg2);display:flex;gap:7px;align-items:stretch">
       <textarea id="eingabe" rows="2" placeholder="Auftrag … (Enter senden, Shift+Enter Zeilenumbruch)"
                 style="flex:1" onkeydown="tastatur(event)"></textarea>
-      <button id="b_diktat" onclick="spracheAufnahme(false)" title="Diktieren (Parakeet STT lokal auf CPU)">🎙️</button>
-      <button id="b_sprachmodus" onclick="sprachModusToggle()" title="Sprachmodus: sprechen + Antworten automatisch vorlesen (pi-speech CPU)">🔊</button>
+      <button id="b_diktat" onclick="spracheAufnahme(false)" title="Einmalig diktieren (Parakeet STT lokal auf CPU)">🎙️</button>
+      <button id="b_gespraech" onclick="sprGespraechToggle()" title="Freisprech-Gesprächsmodus: einmal einschalten, hört automatisch zu, gibt Statusmeldungen & liest Antworten vor">💬 Gespräch</button>
+      <button id="b_sprachmodus" onclick="sprachModusToggle()" title="Antworten automatisch vorlesen">🔊</button>
       <button id="b_stumm" onclick="spracheStopp()" style="display:none;border-color:#a33" title="Sprachausgabe sofort stoppen">⏹</button>
       <button class="haupt" id="b_senden" onclick="senden()">Senden</button>
     </div>
@@ -1088,13 +1089,124 @@ function arbeitHoehe(){
   z.style.height = (a.offsetHeight + (s ? s.offsetHeight : 0) + b.offsetHeight) + 'px';
 }
 
-// ── Lokale Sprach-Ein- und Ausgabe (pi-speech CPU, 0 MB VRAM) ───────────────
-let SPR_MODUS = false;
-let SPR_REC = null;
-let SPR_CHUNKS = [];
-let SPR_AUDIO = null;
-let SPR_BEREIT = false;
-let SPR_LETZTER_TEXT = '';
+// ── Lokale Sprach-Ein- und Ausgabe + Freisprech-Gespraechsmodus (pi-speech CPU) ──
+let SPR_MODUS = false, SPR_GESPRAECH = false;
+let SPR_REC = null, SPR_CHUNKS = [], SPR_AUDIO = null, SPR_BEREIT = false, SPR_LETZTER_TEXT = '';
+let SPR_STREAM = null, SPR_ACTX = null, SPR_ANALYSER = null, SPR_VAD_TIMER = null;
+let SPR_VAD_SPEAKING = false, SPR_VAD_SIL = 0, SPR_VAD_VOI = 0, SPR_BUSY = false;
+
+function _syncSprGespraechBtn(st){
+  const b = $('b_gespraech'); if(!b) return;
+  if(!SPR_GESPRAECH){ b.textContent = '💬 Gespräch'; b.style.background = ''; b.style.borderColor = ''; return; }
+  const m = {
+    hoert:   ['🟢 Hört zu', '#16452e', '#56c27b'],
+    aufnahme:['🔴 Aufnahme', '#8b2635', '#ff6b7a'],
+    denkt:   ['⏳ Arbeitet', '#4a3a10', '#facc15'],
+    spricht: ['🔊 Spricht', '#1b3556', '#4ea1f3'],
+  };
+  const [t, bg, bd] = m[st] || m.hoert;
+  b.textContent = t; b.style.background = bg; b.style.borderColor = bd;
+}
+
+async function sprGespraechToggle(){
+  if(SPR_GESPRAECH){ sprGespraechAus(false); return; }
+  const st = $('spr_status');
+  if(!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia){
+    if(st) st.textContent = '⚠ Mikrofon erfordert HTTPS (:5443) oder localhost.';
+    return;
+  }
+  try{
+    SPR_STREAM = await navigator.mediaDevices.getUserMedia({audio: {echoCancellation:true, noiseSuppression:true, autoGainControl:true}});
+    SPR_ACTX = new (window.AudioContext || window.webkitAudioContext)();
+    const src = SPR_ACTX.createMediaStreamSource(SPR_STREAM);
+    SPR_ANALYSER = SPR_ACTX.createAnalyser(); SPR_ANALYSER.fftSize = 1024;
+    src.connect(SPR_ANALYSER);
+    SPR_GESPRAECH = true; SPR_MODUS = true; SPR_BUSY = false;
+    SPR_VAD_SPEAKING = false; SPR_VAD_SIL = 0; SPR_VAD_VOI = 0;
+    _syncSprGespraechBtn('hoert');
+    if(st) st.textContent = '🟢 Gesprächsmodus aktiv — sprich einfach los („Gespräch beenden“ stoppt ihn)';
+    spracheVorlesen('Gesprächsmodus ist aktiv. Ich höre zu.', true);
+    const buf = new Float32Array(SPR_ANALYSER.fftSize);
+    SPR_VAD_TIMER = setInterval(() => {
+      if(!SPR_GESPRAECH || !SPR_ANALYSER) return;
+      if(SPR_BUSY || SPR_AUDIO){ SPR_VAD_VOI = 0; SPR_VAD_SIL = 0; return; }
+      SPR_ANALYSER.getFloatTimeDomainData(buf);
+      let s = 0; for(let i = 0; i < buf.length; i++) s += buf[i] * buf[i];
+      const rms = Math.sqrt(s / buf.length);
+      if(!SPR_VAD_SPEAKING){
+        if(rms > 0.020){
+          SPR_VAD_VOI += 70;
+          if(SPR_VAD_VOI >= 180){ SPR_VAD_SPEAKING = true; SPR_VAD_SIL = 0; sprStartSegment(); }
+        } else SPR_VAD_VOI = Math.max(0, SPR_VAD_VOI - 70);
+      } else {
+        if(rms < 0.013){
+          SPR_VAD_SIL += 70;
+          if(SPR_VAD_SIL >= 1350){
+            SPR_VAD_SPEAKING = false; SPR_VAD_VOI = 0;
+            if(SPR_REC && SPR_REC.state === 'recording') SPR_REC.stop();
+          }
+        } else SPR_VAD_SIL = 0;
+      }
+    }, 70);
+  }catch(e){
+    if(st) st.textContent = '⚠ Mikrofon abgelehnt: ' + e.message;
+  }
+}
+
+function sprGespraechAus(mitAnsage){
+  SPR_GESPRAECH = false; SPR_BUSY = false; SPR_VAD_SPEAKING = false;
+  if(SPR_VAD_TIMER){ clearInterval(SPR_VAD_TIMER); SPR_VAD_TIMER = null; }
+  if(SPR_REC && SPR_REC.state === 'recording'){ try{ SPR_REC.stop(); }catch(e){} }
+  if(SPR_STREAM){ SPR_STREAM.getTracks().forEach(t => t.stop()); SPR_STREAM = null; }
+  if(SPR_ACTX){ try{ SPR_ACTX.close(); }catch(e){} SPR_ACTX = null; SPR_ANALYSER = null; }
+  _syncSprGespraechBtn('aus');
+  if(mitAnsage) spracheVorlesen('Alles klar, ich schalte den Gesprächsmodus aus.', true);
+  else spracheStopp();
+}
+
+function sprStartSegment(){
+  if(!SPR_STREAM || (SPR_REC && SPR_REC.state === 'recording')) return;
+  SPR_CHUNKS = [];
+  const mime = MediaRecorder.isTypeSupported('audio/webm;codecs=opus') ? 'audio/webm;codecs=opus'
+             : (MediaRecorder.isTypeSupported('audio/mp4') ? 'audio/mp4' : '');
+  SPR_REC = mime ? new MediaRecorder(SPR_STREAM, {mimeType:mime}) : new MediaRecorder(SPR_STREAM);
+  SPR_REC.ondataavailable = ev => { if(ev.data && ev.data.size > 0) SPR_CHUNKS.push(ev.data); };
+  SPR_REC.onstop = async () => {
+    if(!SPR_GESPRAECH) return;
+    SPR_BUSY = true; _syncSprGespraechBtn('denkt');
+    const st = $('spr_status');
+    if(st) st.textContent = '⏳ Erkenne Sprache …';
+    const blob = new Blob(SPR_CHUNKS, {type: SPR_REC.mimeType || 'audio/webm'});
+    const fd = new FormData();
+    fd.append('audio', blob, (SPR_REC.mimeType || '').includes('mp4') ? 'mic.mp4' : 'mic.webm');
+    try{
+      const d = await (await fetch('/sprache/hoeren', {method:'POST', body: fd})).json();
+      const txt = (d && d.ok ? (d.text || '') : '').trim();
+      if(!txt){ SPR_BUSY = false; _syncSprGespraechBtn('hoert'); return; }
+      if(st) st.textContent = `✓ Erkannt: „${txt.slice(0, 70)}“`;
+      if(/^(?:gespräch\s+beenden|gespraech\s+beenden|sprache\s+aus|stopp?|ruhe|ende)[.! ]*$/i.test(txt)){
+        sprGespraechAus(true); return;
+      }
+      if(LAEUFT){
+        if($('b_senden').disabled){
+          spracheVorlesen('Verstanden, ich gebe deinen Zwischenruf weiter.', true);
+          await hinweisSenden(txt);
+          SPR_BUSY = false; _syncSprGespraechBtn('hoert');
+        } else {
+          spracheVorlesen('Verstanden, ich bearbeite deinen Auftrag jetzt.', true);
+          await frageSenden(txt);
+        }
+      } else {
+        $('f_prompt').value = txt;
+        spracheVorlesen('Ich starte den Agenten mit deinem Auftrag.', true);
+        await starten();
+      }
+    }catch(e){ SPR_BUSY = false; _syncSprGespraechBtn('hoert'); }
+  };
+  SPR_REC.start();
+  _syncSprGespraechBtn('aufnahme');
+  const st = $('spr_status'); if(st) st.textContent = '🔴 Sprich jetzt (kurze Pause sendet automatisch)…';
+}
 
 async function spracheStatusPruefen(){
   const st = $('spr_status'), bl = $('b_spr_laden'), sel = $('spr_stimme');
@@ -1217,7 +1329,7 @@ async function spracheAufnahme(autoSenden){
   }
 }
 
-async function spracheVorlesen(text){
+async function spracheVorlesen(text, istStatus){
   if(!text || !SPR_BEREIT) return;
   spracheStopp();
   const bs = $('b_stumm'), st = $('spr_status'), sel = $('spr_stimme');
@@ -1232,29 +1344,40 @@ async function spracheVorlesen(text){
     const r = await fetch('/sprache/sprechen', {
       method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify(body)
     });
-    if(!r.ok){ if(st) st.textContent = '⚠ TTS HTTP ' + r.status; return; }
+    if(!r.ok){
+      if(!istStatus){ SPR_BUSY = false; _syncSprGespraechBtn('hoert'); }
+      if(st) st.textContent = '⚠ TTS HTTP ' + r.status;
+      return;
+    }
     const url = URL.createObjectURL(await r.blob());
     SPR_AUDIO = new Audio(url);
     if(bs) bs.style.display = '';
+    if(SPR_GESPRAECH) _syncSprGespraechBtn('spricht');
     if(st) st.textContent = '🔊 Spricht … (⏹ zum Stoppen)';
     SPR_AUDIO.onended = () => {
       URL.revokeObjectURL(url); SPR_AUDIO = null;
       if(bs) bs.style.display = 'none';
-      if(st) st.textContent = '🎙️ Sprache bereit (Parakeet + Supertonic · CPU, 0 MB VRAM)';
+      if(SPR_GESPRAECH){
+        if(!istStatus){ SPR_BUSY = false; _syncSprGespraechBtn('hoert'); }
+        else _syncSprGespraechBtn('denkt');
+      }
+      if(st) st.textContent = SPR_GESPRAECH
+        ? '🟢 Gesprächsmodus aktiv — hört zu …'
+        : '🎙️ Sprache bereit (Parakeet + Supertonic · CPU, 0 MB VRAM)';
     };
     await SPR_AUDIO.play();
   }catch(e){
+    if(!istStatus){ SPR_BUSY = false; _syncSprGespraechBtn('hoert'); }
     if(st) st.textContent = '⚠ Audio-Wiedergabe blockiert: ' + e.message;
   }
 }
 
 function nachZugBereit(roh, ev){
-  if(!SPR_MODUS || !roh) return;
-  // Keine alten Ringpuffer-Antworten beim Neuladen vorlesen!
+  if(!(SPR_MODUS || SPR_GESPRAECH) || !roh) return;
   if(ev && ev.t && (Date.now()/1000 - ev.t) > 15) return;
   if(roh === SPR_LETZTER_TEXT) return;
   SPR_LETZTER_TEXT = roh;
-  spracheVorlesen(roh);
+  spracheVorlesen(roh, false);
 }
 
 spracheStatusPruefen();
