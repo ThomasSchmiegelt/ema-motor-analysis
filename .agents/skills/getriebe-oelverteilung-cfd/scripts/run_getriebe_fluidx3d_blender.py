@@ -63,15 +63,18 @@ def write_setup_cpp(fx_dir: Path, out_raw: Path, cfg: dict):
     n_bilder = cfg["n_bilder"]
     schritte = cfg["schritte"]
 
-    # 4 radiale Eingriffs-Spritzduesen (45/135/225/315 deg) in der Getriebemitte (z=259 mm)
+    # 4 radiale Eingriffs-Spritzduesen (45/135/225/315 deg) exakt an den 4 Messing-Duesenspitzen (z=228 mm)
+    # direkt in die vordere Verzahnungseintrittsebene (z=236..255 mm) -> alle 4 Strahlen glasklar sichtbar!
     nozzles_cpp = []
     for deg in (45.0, 135.0, 225.0, 315.0):
         a = math.radians(deg)
-        r_noz = 122.0
+        r_noz = 114.0
         ox_mm = r_noz * math.cos(a)
         oy_mm = r_noz * math.sin(a)
-        oz_mm = 259.0
-        dx, dy, dz = -math.cos(a), -math.sin(a), 0.0
+        oz_mm = 228.0
+        dz = 0.16
+        xy_scale = math.sqrt(1.0 - dz * dz)
+        dx, dy = -math.cos(a) * xy_scale, -math.sin(a) * xy_scale
         ox = (ox_mm - bx) / cell
         oy = (oy_mm - by) / cell
         oz = (oz_mm - bz) / cell
@@ -102,7 +105,7 @@ void main_setup() {{
     const float SI_SIGMA = 0.029f;      // [N/m]
     const float SI_G     = 9.81f;       // [m/s^2] nach +Y (FreeCAD Y=+200 ist UNTEN!)
     const float SI_U     = 12.43f;      // Duesenstrahl-Geschwindigkeit [m/s] (A-05)
-    const float D_NOZ_MM = 6.2f;        // aufgeloeste Kern-Oeffnung (~5 Zellen bei 1,25 mm)
+    const float D_NOZ_MM = 7.2f;        // aufgeloeste Kern-Oeffnung (~6 Zellen bei 1,25 mm) -> stabile Dauerstrahlen!
     const float LBM_U    = 0.085f;
     const ulong N_BILDER = {n_bilder}ull;
     const ulong SCHRITTE = {schritte}ull;
@@ -127,12 +130,11 @@ void main_setup() {{
     lbm.voxelize_mesh_on_device(netz, TYPE_S);
 
     const float r_loch = 0.5f * D_NOZ_MM / CELL_MM;
-    const float r_wand = r_loch + 1.8f;
+    const float r_wand = r_loch + 1.6f;
     const float cx = -BOX_MIN_X / CELL_MM;
     const float cy = -BOX_MIN_Y / CELL_MM;
     const float r_outer = 138.0f / CELL_MM;   // Hohlrad-Aussenwand haelt Oel im Getriebekaeftig!
-    const float r_film  = 128.0f / CELL_MM;   // duenner Anfangs-Oelfilm + Sumpf!
-    const float y_sump  = (106.0f - BOX_MIN_Y) / CELL_MM;
+    const float y_sump  = (118.0f - BOX_MIN_Y) / CELL_MM; // realistischer seichter Trockensumpf unten!
 
     parallel_for(lbm.get_N(), [&](ulong n) {{
         uint x=0u, y=0u, z=0u; lbm.coordinates(n, x, y, z);
@@ -198,20 +200,32 @@ void main_setup() {{
             }}
         }}
 
-        // Realistischer Anfangs-ATF-Oelfilm an Hohlrad-Innenwand + seichter Oelsumpf unten!
-        if((float)y >= y_sump && rr_c < r_outer && z > 8u && z < Nz-8u) {{
+        // Seichter ATF-Trockensumpf unten im Gehaeuse (~120 mL, KEIN dicker Vollring der die Zaehne verdeckt!)
+        if((float)y >= y_sump && rr_c < r_outer && z > 10u && z < Nz-10u) {{
             lbm.flags[n] = TYPE_F;
             lbm.phi[n]   = 1.0f;
-            lbm.u.x[n]   = 0.015f; // leichter Traeger-Mitnahmedrall
+            lbm.u.x[n]   = 0.020f; // leichter Traeger-Mitnahmedrall Richtung Absaugung
             return;
         }}
-        if(rr_c >= r_film && rr_c < r_outer && z > 10u && z < Nz-10u) {{
-            lbm.flags[n] = TYPE_F;
-            lbm.phi[n]   = 1.0f;
-            const float inv = 1.0f / fmaxf(rr_c, 1.0f);
-            lbm.u.x[n]   = -0.045f * dy_c * inv; // Umfangs-Zentrifugalfilm!
-            lbm.u.y[n]   = +0.045f * dx_c * inv;
-            return;
+        // Vier vorgefuellte Start-Strahlkerne direkt aus den Duesen Richtung Sonnen-/Planeteneingriff
+        for(int k=0; k<4; k++) {{
+            const NozzleSpec& nz_k = nozzles[k];
+            const float px = (float)x - nz_k.ox;
+            const float py = (float)y - nz_k.oy;
+            const float pz = (float)z - nz_k.oz;
+            const float s_fwd = px*nz_k.dx + py*nz_k.dy + pz*nz_k.dz;
+            const float qx = px - s_fwd*nz_k.dx;
+            const float qy = py - s_fwd*nz_k.dy;
+            const float qz = pz - s_fwd*nz_k.dz;
+            const float rr = sqrtf(qx*qx + qy*qy + qz*qz);
+            if(s_fwd > 2.5f && s_fwd < 28.0f && rr < r_loch * 0.95f) {{
+                lbm.flags[n] = TYPE_F;
+                lbm.phi[n]   = 1.0f;
+                lbm.u.x[n]   = LBM_U * nz_k.dx;
+                lbm.u.y[n]   = LBM_U * nz_k.dy;
+                lbm.u.z[n]   = LBM_U * nz_k.dz;
+                return;
+            }}
         }}
     }});
 
@@ -393,6 +407,7 @@ out_charts = argv[2]
 samples_vid = int(argv[3])
 samples_hero = int(argv[4])
 housing_style = argv[5] if len(argv) > 5 else "alu"
+hero_only = (len(argv) > 6 and argv[6] == "1")
 
 bpy.ops.wm.read_factory_settings(use_empty=True)
 scene = bpy.context.scene
@@ -401,42 +416,64 @@ scene.cycles.transparent_max_bounces = 8
 scene.cycles.max_bounces = 6
 scene.cycles.diffuse_bounces = 2
 scene.cycles.glossy_bounces = 3
+scene.view_settings.exposure = -0.25
 setup_studio_world_and_lights(scene, floor_z=-0.245)
+# Boden samtig-matt ohne ablenkenden weissen Glanzfleck bei Frontalblick
+if "Plane" in bpy.data.objects and bpy.data.objects["Plane"].data.materials:
+    fbsdf = bpy.data.objects["Plane"].data.materials[0].node_tree.nodes.get("Principled BSDF")
+    if fbsdf:
+        fbsdf.inputs["Roughness"].default_value = 0.72
+        fbsdf.inputs["Metallic"].default_value = 0.04
 
 M = make_industrial_mats()
+# Dunklerer satin-geschliffener Verguetungsstahl (18CrNiMo7-6) -> null Ueberstrahlung bei Frontalblick!
+MAT_GEAR_STEEL = make_mat("GearSteel18CrNiMo", (0.34, 0.37, 0.42), metal=0.92, rough=0.30)
+MAT_SUN_STEEL  = make_mat("SunSteel",          (0.42, 0.45, 0.50), metal=0.94, rough=0.25)
+MAT_BRASS_RICH = make_mat("BrassRich",         (0.68, 0.47, 0.14), metal=0.92, rough=0.26)
 if housing_style == "alu":
-    MAT_GLASS_HSG = make_transparent_alu_mat("TransAluHousing", base_alpha=0.040, rim_alpha=0.40, rough=0.24, blend=0.26)
-    MAT_GLASS_COV = make_transparent_alu_mat("TransAluCover",   base_alpha=0.030, rim_alpha=0.34, rough=0.24, blend=0.24)
+    MAT_GLASS_HSG = make_transparent_alu_mat("TransAluHousing", base_alpha=0.028, rim_alpha=0.36, rough=0.22, blend=0.24)
+    MAT_GLASS_COV = make_transparent_alu_mat("TransAluCover",   base_alpha=0.018, rim_alpha=0.26, rough=0.22, blend=0.22)
 else:
-    MAT_GLASS_HSG = make_transparent_housing_mat("GlassHousing", tint=(0.78, 0.88, 0.98), base_alpha=0.025, rim_alpha=0.22, rough=0.06, blend=0.20)
-    MAT_GLASS_COV = make_transparent_housing_mat("GlassCover",   tint=(0.74, 0.85, 0.96), base_alpha=0.020, rim_alpha=0.20, rough=0.06, blend=0.18)
-MAT_RING_TR    = make_transparent_alu_mat("RingTransl",    base_alpha=0.060, rim_alpha=0.36, rough=0.18, blend=0.24)
-MAT_CARRIER_TR = make_transparent_alu_mat("CarrierTransl", base_alpha=0.110, rim_alpha=0.50, rough=0.22, blend=0.26)
-MAT_OIL_LBM    = make_mat("OilATF_FluidX3D", (0.86, 0.36, 0.02), metal=0.08, rough=0.04, coat=1.0, emit=0.14)
+    MAT_GLASS_HSG = make_transparent_housing_mat("GlassHousing", tint=(0.78, 0.88, 0.98), base_alpha=0.020, rim_alpha=0.20, rough=0.06, blend=0.18)
+    MAT_GLASS_COV = make_transparent_housing_mat("GlassCover",   tint=(0.74, 0.85, 0.96), base_alpha=0.015, rim_alpha=0.18, rough=0.06, blend=0.16)
+MAT_RING_TR    = make_transparent_alu_mat("RingTransl",    base_alpha=0.095, rim_alpha=0.48, rough=0.20, blend=0.26)
+MAT_CARRIER_TR = make_transparent_alu_mat("CarrierTransl", base_alpha=0.030, rim_alpha=0.24, rough=0.24, blend=0.22)
+MAT_BOLT_TR    = make_transparent_alu_mat("BoltTransl",    base_alpha=0.080, rim_alpha=0.38, rough=0.26, blend=0.25)
+MAT_OIL_LBM    = make_mat("OilATF_FluidX3D", (0.82, 0.28, 0.01), metal=0.05, rough=0.05, coat=1.0, emit=0.12)
 
-# Alle Bauteile 100 % UNGESCHNITTEN; Gehaeuse/Ring/Traeger transparent!
+# Alle Bauteile 100 % UNGESCHNITTEN; Gehaeuse/Deckel/Ring/Traeger transparentes Aluminium!
+# Hinweis: Lange Motor-Hohlwelle bewusst weggelassen -> absolut freier Frontalblick auf Sonne & 4 Planeten!
 import_cad_stl(os.path.join(housing_stl_dir, "Gearbox_Housing_A.stl"),   "HousingGlass", MAT_GLASS_HSG, cut_x=False, angle_deg=22.0)
 import_cad_stl(os.path.join(housing_stl_dir, "Gearbox_Cover_A.stl"),     "CoverGlass",   MAT_GLASS_COV, cut_x=False, angle_deg=22.0)
 import_cad_stl(os.path.join(housing_stl_dir, "Gearbox_RingGear.stl"),    "RingTransl",   MAT_RING_TR,   cut_x=False, angle_deg=22.0)
-import_cad_stl(os.path.join(housing_stl_dir, "Gearbox_OilJet.stl"),      "OilJet",       M["brass"],    cut_x=False, angle_deg=22.0)
+import_cad_stl(os.path.join(housing_stl_dir, "Gearbox_OilJet.stl"),      "OilJet",       MAT_BRASS_RICH, cut_x=False, angle_deg=22.0)
 import_cad_stl(os.path.join(housing_stl_dir, "Gearbox_OutputSeal.stl"),  "OutputSeal",   M["orange"],   cut_x=False, angle_deg=22.0)
-import_cad_stl(os.path.join(housing_stl_dir, "Gearbox_Bolts_All.stl"),   "Bolts",        M["bolt"],     cut_x=False, angle_deg=20.0)
-import_cad_stl(os.path.join(housing_stl_dir, "Sump_SuctionManifold.stl"),"Suction",      M["alu_dark"], cut_x=False, angle_deg=22.0)
-import_cad_stl(os.path.join(housing_stl_dir, "Shaft_Stepped_12.stl"),    "Shaft",        M["steel"],    cut_x=False, angle_deg=22.0)
-import_cad_stl(os.path.join(housing_stl_dir, "Air_Tube_5.stl"),          "AirTube",      M["air_blue"], cut_x=False, angle_deg=22.0)
+import_cad_stl(os.path.join(housing_stl_dir, "Gearbox_Bolts_All.stl"),   "Bolts",        MAT_BOLT_TR,   cut_x=False, angle_deg=20.0)
+import_cad_stl(os.path.join(housing_stl_dir, "Sump_SuctionManifold.stl"),"Suction",      MAT_GLASS_HSG, cut_x=False, angle_deg=22.0)
 
-sun     = import_cad_stl(os.path.join(housing_stl_dir, "Gearbox_Sun.stl"),           "Sun",     M["steel"],    cut_x=False, angle_deg=22.0)
+sun     = import_cad_stl(os.path.join(housing_stl_dir, "Gearbox_Sun.stl"),           "Sun",     MAT_SUN_STEEL,  cut_x=False, angle_deg=22.0)
 carrier = import_cad_stl(os.path.join(housing_stl_dir, "Gearbox_Carrier.stl"),       "Carrier", MAT_CARRIER_TR, cut_x=False, angle_deg=20.0)
-planets = import_cad_stl(os.path.join(housing_stl_dir, "Gearbox_Planets.stl"),       "Planets", M["steel"],    cut_x=False, angle_deg=22.0)
-pins    = import_cad_stl(os.path.join(housing_stl_dir, "Gearbox_Pins_Bearings.stl"), "Pins",    M["brass"],    cut_x=False, angle_deg=22.0)
+planets = import_cad_stl(os.path.join(housing_stl_dir, "Gearbox_Planets.stl"),       "Planets", MAT_GEAR_STEEL, cut_x=False, angle_deg=22.0)
+pins    = import_cad_stl(os.path.join(housing_stl_dir, "Gearbox_Pins_Bearings.stl"), "Pins",    MAT_BRASS_RICH, cut_x=False, angle_deg=22.0)
 
+# Schraege Streiflicht-Aufhellung (45 deg seitlich-oben -> plastische Zahnflanken, KEINE Spiegel-Ueberstrahlung!)
+ld_rake = bpy.data.lights.new("RakeLight", type="AREA")
+ld_rake.energy = 85.0
+ld_rake.size = 1.4
+ld_rake.color = (1.0, 0.98, 0.95)
+lo_rake = bpy.data.objects.new("RakeLight", ld_rake)
+lo_rake.location = (-0.35, -0.78, 0.58)
+lo_rake.rotation_euler = (Vector((0.258, 0.0, -0.015)) - lo_rake.location).to_track_quat("-Z", "Y").to_euler()
+scene.collection.objects.link(lo_rake)
+
+# Direkter FRONTALBLICK mit sauberem Rand um das gesamte transparente Gehaeuse + Sumpf (6 Uhr)!
 cam_data = bpy.data.cameras.new("Cam")
-cam_data.lens = 38.0
+cam_data.lens = 48.0
 cam_obj = bpy.data.objects.new("Cam", cam_data)
 scene.collection.objects.link(cam_obj)
 scene.camera = cam_obj
-tgt = Vector((0.258, 0.0, -0.025))
-cam_obj.location = Vector((-0.02, -0.62, 0.08))
+tgt = Vector((0.258, 0.0, -0.022))
+cam_obj.location = Vector((-0.65, -0.032, 0.016))
 cam_obj.rotation_euler = (tgt - cam_obj.location).to_track_quat("-Z", "Y").to_euler()
 
 oil_files = sorted(Path(oil_stl_dir).glob("oil_*.stl"))
@@ -445,8 +482,11 @@ os.makedirs(frame_dir, exist_ok=True)
 for old in Path(frame_dir).glob("f_*.png"):
     old.unlink()
 
+hero_idx = min(len(oil_files) - 1, max(0, int(len(oil_files) * 0.72)))
 oil_obj = None
 for i, ofp in enumerate(oil_files):
+    if hero_only and i != hero_idx:
+        continue
     if oil_obj is not None:
         old_me = oil_obj.data
         bpy.data.objects.remove(oil_obj, do_unlink=True)
@@ -459,11 +499,12 @@ for i, ofp in enumerate(oil_files):
     planets.rotation_euler = (math.radians(-90.0), th_car, math.radians(-90.0))
     pins.rotation_euler    = (math.radians(-90.0), th_car, math.radians(-90.0))
 
-    fp = os.path.join(frame_dir, f"f_{i:03d}.png")
-    scene.render.filepath = fp
-    bpy.ops.render.render(write_still=True)
+    if not hero_only:
+        fp = os.path.join(frame_dir, f"f_{i:03d}.png")
+        scene.render.filepath = fp
+        bpy.ops.render.render(write_still=True)
 
-    if i == min(len(oil_files) - 1, max(0, int(len(oil_files) * 0.72))):
+    if i == hero_idx:
         # Hero-Standbild in Full-HD @ 512 spp aus voll entwickelter FluidX3D-Stroemung!
         scene.render.resolution_x = 1920
         scene.render.resolution_y = 1080
@@ -478,7 +519,8 @@ for i, ofp in enumerate(oil_files):
         scene.cycles.samples = samples_vid
         scene.cycles.adaptive_threshold = 0.012
 
-encode_mp4(frame_dir, os.path.join(out_charts, f"getriebe_oelverteilung_3d_{housing_style}.mp4"), fps=14, crf=18)
+if not hero_only:
+    encode_mp4(frame_dir, os.path.join(out_charts, f"getriebe_oelverteilung_3d_{housing_style}.mp4"), fps=14, crf=18)
 '''
     path.write_text(code, encoding="utf-8")
 
@@ -492,6 +534,7 @@ def main():
     ap.add_argument("--samples-video", type=int, default=160)
     ap.add_argument("--samples-hero", type=int, default=512)
     ap.add_argument("--housing-style", choices=["alu", "glass"], default="alu", help="Gehaeuse-Optik: 'alu' (transparentes Aluminium) oder 'glass' (Plexiglas)")
+    ap.add_argument("--hero-only", action="store_true", help="Nur schnelles Full-HD-Kontrollbild rendern (vor dem Video-Lauf)")
     ap.add_argument("--skip-lbm", action="store_true")
     args = ap.parse_args()
 
@@ -542,6 +585,7 @@ def main():
         "blender", "-b", "-P", str(bscript), "--",
         str(housing_stl_dir), str(oil_stl_dir), str(out_charts),
         str(args.samples_video), str(args.samples_hero), args.housing_style,
+        "1" if args.hero_only else "0",
     ], check=True)
 
     print("[FERTIG] FluidX3D + VTK + Blender 4 Cycles CUDA erfolgreich abgeschlossen!")
