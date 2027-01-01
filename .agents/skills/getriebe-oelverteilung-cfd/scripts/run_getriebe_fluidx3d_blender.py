@@ -98,6 +98,7 @@ def write_setup_cpp(fx_dir: Path, out_raw: Path, cfg: dict):
 // geaenderte Fassungen (setup.cpp + 1-Zeilen-Inflow TYPE_E|TYPE_F in kernel.cpp) werden offengelegt.
 
 #include "setup.hpp"
+#include <algorithm>
 #include <cstdio>
 #include <cmath>
 #include <vector>
@@ -381,8 +382,15 @@ void main_setup() {{
     std::ofstream kw(AUS + "/kennwerte.json");
     kw << "{{\\"reihe\\":[";
     const double mm3 = (double)CELL_MM*(double)CELL_MM*(double)CELL_MM;
+    const double dV_m3 = mm3 * 1.0e-9;
+    const double dA_m2 = ((double)CELL_MM * 1.0e-3) * ((double)CELL_MM * 1.0e-3);
+    const double k_si_u = (double)units.si_u(1.0f);
+    const double k_si_f = (double)units.si_f(1.0f);
+    const double k_si_p = k_si_f * k_si_u * dV_m3; // [W] pro (F_lbm * u_lbm * phi)
     Clock uhr;
     std::vector<unsigned char> phi_box;
+    std::vector<float> u_samples;
+    u_samples.reserve(120000);
 
     for(ulong k=0ull; k<=N_BILDER; k++) {{
         const float s_now = (float)k / fmaxf(1.0f, (float)N_BILDER);
@@ -398,6 +406,7 @@ void main_setup() {{
         }}
         lbm.phi.read_from_device();
         lbm.flags.read_from_device();
+        lbm.u.read_from_device();
 
         const float th_now = carrier_deg_at((float)k, (float)N_BILDER, DEG_PER_FRAME, RPM_START, RPM_END) * 0.0174532925f;
         float pcx_now[4], pcy_now[4];
@@ -407,7 +416,13 @@ void main_setup() {{
             pcy_now[m] = R_CAR * sinf(ang);
         }}
 
-        double oel = 0.0; ulong nass = 0ull, haft = 0ull, im_sumpf = 0ull;
+        double oel = 0.0;
+        double u_sum = 0.0, u_max = 0.0, e_kin_J = 0.0;
+        double p_antrieb_W = 0.0, p_saug_W = 0.0;
+        double q_saug_m3s = 0.0, v_saug_sum = 0.0;
+        ulong nass = 0ull, haft = 0ull, im_sumpf = 0ull;
+        ulong n_iface = 0ull, n_gas_blasen = 0ull, n_saug_wet = 0ull;
+        u_samples.clear();
         uint x0 = Nx, y0 = Ny, z0 = Nz, x1 = 0u, y1 = 0u, z1 = 0u;
         for(uint z=0u; z<Nz; z++) {{
             const float z_mm = BOX_MIN_Z + (float)z * CELL_MM;
@@ -417,16 +432,57 @@ void main_setup() {{
                 const float y_mm = dy_c * CELL_MM;
                 for(uint x=0u; x<Nx; x++) {{
                     const ulong n = lbm.index(x, y, z);
-                    if(lbm.flags[n]&TYPE_S) continue;
+                    const uchar fl = lbm.flags[n];
+                    if(fl & TYPE_S) continue;
+                    // Eingeschlossene Luftblasen im Oel: TYPE_G-Zelle umgeben von >=4 Oel-/Interface-Nachbarn
+                    if((fl & TYPE_G) && y_mm < 112.0f && x>1u && x<Nx-2u && y>1u && y<Ny-2u && z>1u && z<Nz-2u) {{
+                        int wet_nb = 0;
+                        if(lbm.flags[lbm.index(x-1u,y,z)]&(TYPE_F|TYPE_I)) wet_nb++;
+                        if(lbm.flags[lbm.index(x+1u,y,z)]&(TYPE_F|TYPE_I)) wet_nb++;
+                        if(lbm.flags[lbm.index(x,y-1u,z)]&(TYPE_F|TYPE_I)) wet_nb++;
+                        if(lbm.flags[lbm.index(x,y+1u,z)]&(TYPE_F|TYPE_I)) wet_nb++;
+                        if(lbm.flags[lbm.index(x,y,z-1u)]&(TYPE_F|TYPE_I)) wet_nb++;
+                        if(lbm.flags[lbm.index(x,y,z+1u)]&(TYPE_F|TYPE_I)) wet_nb++;
+                        if(wet_nb >= 4) n_gas_blasen++;
+                        continue;
+                    }}
+                    if(fl & TYPE_I) n_iface++;
                     const float p = lbm.phi[n];
                     if(p <= 0.02f) continue;
                     oel += (double)p;
                     if(x<x0) x0=x; if(x>x1) x1=x;
                     if(y<y0) y0=y; if(y>y1) y1=y;
                     if(z<z0) z0=z; if(z>z1) z1=z;
+
+                    const float ux = lbm.u.x[n], uy = lbm.u.y[n], uz = lbm.u.z[n];
+                    const double u2_lbm = (double)ux*ux + (double)uy*uy + (double)uz*uz;
+                    const double u_si = sqrt(u2_lbm) * k_si_u;
+                    e_kin_J += 0.5 * (double)SI_RHO * (double)p * (u_si * u_si) * dV_m3;
+
+                    // Mechanische Leistung des Kraftfelds auf das Oel: P = sum(phi * (F . u) * dV) [W]
+                    const double p_cell_W = (double)p * ((double)lbm.F.x[n]*ux + (double)lbm.F.y[n]*uy + (double)lbm.F.z[n]*uz) * k_si_p;
+                    const float x_mm = ((float)x - cx) * CELL_MM;
+                    if(y_mm >= 112.0f && x_mm >= -36.0f && x_mm <= 32.0f) {{
+                        p_saug_W += p_cell_W;
+                    }} else {{
+                        p_antrieb_W += p_cell_W;
+                    }}
+
+                    // Absaug-Volumenstrom Q_saug direkt ueber dem 6-Uhr-Saugstutzen (y = Ny-3)
+                    if(y == Ny - 3u && x_mm >= -36.0f && x_mm <= 32.0f && z > 6u && z < Nz - 6u) {{
+                        const double uy_si = (double)uy * k_si_u;
+                        if(uy_si > 0.0) {{
+                            q_saug_m3s += (double)p * uy_si * dA_m2;
+                            if(p > 0.2f) {{ v_saug_sum += uy_si; n_saug_wet++; }}
+                        }}
+                    }}
+
                     if(p > 0.5f) {{
                         nass++;
-                        if(y_mm >= 128.0f && fabsf(((float)x - cx)*CELL_MM) <= 34.0f) im_sumpf++;
+                        u_sum += u_si;
+                        if(u_si > u_max) u_max = u_si;
+                        if((nass & 3ull) == 0ull) u_samples.push_back((float)u_si);
+                        if(y_mm >= 128.0f && fabsf(x_mm) <= 36.0f) im_sumpf++;
                         if(in_gear_z) {{
                             const float dx_c = (float)x - cx;
                             const float r_mm = sqrtf(dx_c*dx_c + dy_c*dy_c) * CELL_MM;
@@ -446,6 +502,18 @@ void main_setup() {{
                 }}
             }}
         }}
+        double u_mean = (nass > 0ull) ? (u_sum / (double)nass) : 0.0;
+        double u_p95 = u_mean;
+        if(!u_samples.empty()) {{
+            const size_t idx95 = (size_t)(0.95 * (double)(u_samples.size() - 1));
+            std::nth_element(u_samples.begin(), u_samples.begin() + idx95, u_samples.end());
+            u_p95 = (double)u_samples[idx95];
+        }}
+        const double oel_ml = oel * mm3 * 0.001;
+        const double f_iface_pct = (nass + n_iface > 0ull) ? (100.0 * (double)n_iface / (double)(nass + n_iface)) : 0.0;
+        const double sv_m2_l = (oel_ml > 0.5) ? (((double)n_iface * dA_m2) / (oel_ml * 1.0e-3)) : 0.0;
+        const double q_saug_lmin = q_saug_m3s * 60000.0;
+        const double v_saug_ms = (n_saug_wet > 0ull) ? (v_saug_sum / (double)n_saug_wet) : 0.0;
 
         char fn[512];
         snprintf(fn, sizeof(fn), "%s/phi_%04lu.bin", AUS.c_str(), (unsigned long)k);
@@ -476,11 +544,17 @@ void main_setup() {{
         kw << (k>0ull?",":"") << "{{\\"bild\\":" << k
            << ",\\"t_ms\\":" << 1000.0f*units.si_t(k*SCHRITTE)
            << ",\\"rpm_sun\\":" << rpm_now
-           << ",\\"oel_ml\\":" << (oel*mm3*0.001)
-           << ",\\"nass\\":" << nass << ",\\"am_zahn\\":" << haft << ",\\"im_sumpf\\":" << im_sumpf << "}}";
+           << ",\\"oel_ml\\":" << oel_ml
+           << ",\\"nass\\":" << nass << ",\\"am_zahn\\":" << haft << ",\\"im_sumpf\\":" << im_sumpf
+           << ",\\"v_oel_mittel_ms\\":" << u_mean << ",\\"v_oel_p95_ms\\":" << u_p95 << ",\\"v_oel_max_ms\\":" << u_max
+           << ",\\"v_saug_ms\\":" << v_saug_ms << ",\\"q_saug_lmin\\":" << q_saug_lmin
+           << ",\\"n_iface\\":" << n_iface << ",\\"f_interface_pct\\":" << f_iface_pct
+           << ",\\"sv_m2_pro_l\\":" << sv_m2_l << ",\\"luft_blasen\\":" << n_gas_blasen
+           << ",\\"p_oel_antrieb_W\\":" << p_antrieb_W << ",\\"p_saug_W\\":" << p_saug_W
+           << ",\\"e_kin_oel_J\\":" << e_kin_J << "}}";
         kw << std::flush;
-        printf("\\nFX3D_STEP:%lu/%lu (rpm=%.0f, oel=%.1f mL, sumpf=%lu)\\n",
-               (unsigned long)k, (unsigned long)N_BILDER, rpm_now, oel*mm3*0.001, (unsigned long)im_sumpf);
+        printf("\\nFX3D_STEP:%lu/%lu (rpm=%.0f, oel=%.1f mL, v_m=%.2f m/s, P_oel=%.1f W, Q_saug=%.2f l/min, S/V=%.2f m2/L)\\n",
+               (unsigned long)k, (unsigned long)N_BILDER, rpm_now, oel_ml, u_mean, p_antrieb_W, q_saug_lmin, sv_m2_l);
         fflush(stdout);
     }}
 
@@ -825,10 +899,96 @@ def _run_step(cmd, cwd=None, log_fh=None, label=""):
         raise RuntimeError(f"{label} fehlgeschlagen (Exit {res.returncode}). Siehe Log: {log_fh.name}")
 
 
+def _plot_cfd3d_messwerte(kw: dict, out_charts: Path):
+    """Erzeugt 4-Panel-Messwertdiagramm ueber die Drehzahlrampe: Geschwindigkeit, Luft-Vermischung, Leistung & Absaugung."""
+    reihe = kw.get("reihe") or []
+    if not reihe or "v_oel_mittel_ms" not in reihe[-1]:
+        return None
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+
+    rpm = np.array([float(r.get("rpm_sun", 0.0)) for r in reihe])
+    t_ms = np.array([float(r.get("t_ms", 0.0)) for r in reihe])
+    use_rpm = (rpm.max() - rpm.min()) > 100.0
+    x = rpm / 1000.0 if use_rpm else t_ms
+    xlabel = "Sonnen-Drehzahl [1.000 1/min]  (Träger = 1/5)" if use_rpm else "Simulationszeit [ms]"
+
+    v_m = np.array([float(r.get("v_oel_mittel_ms", 0.0)) for r in reihe])
+    v_95 = np.array([float(r.get("v_oel_p95_ms", 0.0)) for r in reihe])
+    v_max = np.array([float(r.get("v_oel_max_ms", 0.0)) for r in reihe])
+    sv = np.array([float(r.get("sv_m2_pro_l", 0.0)) for r in reihe])
+    f_if = np.array([float(r.get("f_interface_pct", 0.0)) for r in reihe])
+    blasen = np.array([float(r.get("luft_blasen", 0.0)) for r in reihe])
+    p_oel = np.array([float(r.get("p_oel_antrieb_W", 0.0)) for r in reihe])
+    p_saug = np.array([float(r.get("p_saug_W", 0.0)) for r in reihe])
+    e_kin = np.array([float(r.get("e_kin_oel_J", 0.0)) for r in reihe])
+    oel_ml = np.array([float(r.get("oel_ml", 0.0)) for r in reihe])
+    q_saug = np.array([float(r.get("q_saug_lmin", 0.0)) for r in reihe])
+    # Analytische Trockensumpf-Luft-Windage-Referenz aus A-05 (skaliert ~n^2,85, 633 W @ 20 krpm)
+    p_wind_ref = 633.1 * (np.maximum(rpm, 0.0) / 20000.0) ** 2.85
+
+    fig, axs = plt.subplots(2, 2, figsize=(13.5, 8.6), dpi=140)
+    fig.suptitle("Planetengetriebe 3D-FluidX3D-Messwerte (0 → 20.000 1/min, 7-Uhr-Abstreifer & 6-Uhr-Absaugung)", fontsize=13, fontweight="bold")
+
+    # 1) Oelgeschwindigkeiten
+    ax = axs[0, 0]
+    ax.plot(x, v_m, label="v_Öl Mittel [m/s]", color="#1f77b4", lw=2.2)
+    ax.plot(x, v_95, label="v_Öl P95 [m/s]", color="#ff7f0e", lw=2.0)
+    ax.plot(x, v_max, label="v_Öl Max [m/s]", color="#d62728", lw=1.4, alpha=0.8)
+    ax.set_title("1. Ölgeschwindigkeit im Getrieberaum (3D-LBM)")
+    ax.set_xlabel(xlabel); ax.set_ylabel("Geschwindigkeit [m/s]")
+    ax.grid(True, alpha=0.3); ax.legend(loc="upper left", fontsize=8.5)
+
+    # 2) Luft-Vermischung / Zerstaubung (S/V, Interface-Anteil, Luftblasen)
+    ax = axs[0, 1]
+    l1 = ax.plot(x, sv, label="Spez. Öl-Luft-Fläche S/V [m²/L]", color="#2ca02c", lw=2.2)
+    ax.set_title("2. Öl-Luft-Vermischung & Zerstäubungs-Proxy (SURFACE)")
+    ax.set_xlabel(xlabel); ax.set_ylabel("Spez. Oberfläche S/V [m²/L]", color="#2ca02c")
+    ax.grid(True, alpha=0.3)
+    ax2 = ax.twinx()
+    l2 = ax2.plot(x, f_if, label="Interface-Anteil [%]", color="#9467bd", lw=1.8, ls="--")
+    l3 = ax2.plot(x, blasen / 10.0, label="Eingeschl. Gaszellen / 10", color="#8c564b", lw=1.5, ls=":")
+    ax2.set_ylabel("Interface [%]  /  Gaszellen÷10", color="#9467bd")
+    lns = l1 + l2 + l3
+    ax.legend(lns, [l.get_label() for l in lns], loc="upper right", fontsize=8)
+
+    # 3) Hydrodynamische Leistung (3D-CFD Oel + analytische Windage-Referenz)
+    ax = axs[1, 0]
+    ax.plot(x, p_oel, label="P_CFD Öl-Antrieb (∑ φ·F·u·dV) [W]", color="#d62728", lw=2.2)
+    ax.plot(x, p_wind_ref, label="P_Windage/Quetsch Ref. (A-05, Trockensumpf) [W]", color="#1f77b4", lw=1.8, ls="--")
+    ax.plot(x, p_saug, label="P_Absaugung (6-Uhr-Trichter) [W]", color="#17becf", lw=1.5)
+    ax.set_title("3. Hydrodynamische Leistung (3D-Öl + Luft-Windage-Ref.)")
+    ax.set_xlabel(xlabel); ax.set_ylabel("Leistung [W]")
+    ax.grid(True, alpha=0.3); ax.legend(loc="upper left", fontsize=8.5)
+    ax_e = ax.twinx()
+    ax_e.plot(x, e_kin, color="#7f7f7f", lw=1.2, alpha=0.65, label="E_kin Öl [J]")
+    ax_e.set_ylabel("Kinet. Öl-Energie [J]", color="#7f7f7f")
+
+    # 4) Oelvolumen & aktiver 6-Uhr-Absaug-Volumenstrom
+    ax = axs[1, 1]
+    l1 = ax.plot(x, oel_ml, label="Ölvolumen im Getriebe [mL]", color="#e377c2", lw=2.2)
+    ax.set_title("4. Trockensumpf-Bilanz: Ölmenge & 6-Uhr-Absaugstrom")
+    ax.set_xlabel(xlabel); ax.set_ylabel("Ölvolumen [mL]", color="#e377c2")
+    ax.grid(True, alpha=0.3)
+    ax2 = ax.twinx()
+    l2 = ax2.plot(x, q_saug, label="Aktiver Absaugstrom Q_saug [l/min]", color="#0077b6", lw=2.0)
+    ax2.set_ylabel("Absaugstrom Q_saug [l/min]", color="#0077b6")
+    lns = l1 + l2
+    ax.legend(lns, [l.get_label() for l in lns], loc="upper left", fontsize=8.5)
+
+    fig.tight_layout(rect=[0, 0, 1, 0.95])
+    out_png = out_charts / "getriebe_oel_cfd3d_messwerte.png"
+    fig.savefig(out_png, dpi=140)
+    plt.close(fig)
+    return out_png
+
+
 def _write_cfd3d_ergebnis(raw_dir: Path, out_charts: Path, out_mp4: str, args, log_path: Path):
     """Liest kennwerte.json + Dateien, prueft alle 6 Muse-Abnahme-Gates und schreibt getriebe_oel_cfd3d_ergebnis.json."""
     kw_path = raw_dir / "kennwerte.json"
     kw = json.loads(kw_path.read_text(encoding="utf-8")) if kw_path.exists() else {}
+    mess_png = _plot_cfd3d_messwerte(kw, out_charts)
     reihe = kw.get("reihe") or []
     oel_vals = [float(r.get("oel_ml", 0.0)) for r in reihe if isinstance(r.get("oel_ml"), (int, float))]
     has_nan = any(math.isnan(v) or math.isinf(v) for v in oel_vals)
@@ -846,18 +1006,19 @@ def _write_cfd3d_ergebnis(raw_dir: Path, out_charts: Path, out_mp4: str, args, l
     im_sumpf_ende = int(last.get("im_sumpf", 0))
     am_zahn_max = max((int(r.get("am_zahn", 0)) for r in reihe), default=0)
 
+    nur_mess = bool(getattr(args, "nur_messwerte", False))
     gates = {
         "fluidx3d_stabil_ok": (not has_nan) and len(reihe) >= max(2, args.bilder),
         "duesen_aktiv_ok": (am_zahn_ende >= 2000) and (am_zahn_max >= 5000),
         "oel_gleichgewicht_ok": (15.0 <= oel_ende <= 260.0),
         "trockensumpf_absaugung_ok": (im_sumpf_ende >= 200) if args.rpm_end >= 10000.0 else True,
-        "still_vorhanden_ok": still_kb >= 200.0,
-        "video_ok": True if args.hero_only else (mp4_mb >= 1.0),
+        "still_vorhanden_ok": True if nur_mess else (still_kb >= 200.0),
+        "video_ok": True if (args.hero_only or nur_mess) else (mp4_mb >= 1.0),
     }
     erg = {
         "projekt": args.projekt,
         "preset": args.preset or "custom",
-        "modus": "hero_only" if args.hero_only else "video",
+        "modus": "nur_messwerte" if nur_mess else ("hero_only" if args.hero_only else "video"),
         "drehzahl_sonne_rpm": [args.rpm_start, args.rpm_end],
         "drehzahl_traeger_rpm": [args.rpm_start / 5.0, args.rpm_end / 5.0],
         "cfd_helix_deg": args.helix_deg,
@@ -872,6 +1033,25 @@ def _write_cfd3d_ergebnis(raw_dir: Path, out_charts: Path, out_mp4: str, args, l
         "oel_max_ml": oel_max,
         "am_zahn_ende": am_zahn_ende,
         "im_sumpf_ende": im_sumpf_ende,
+        "messwerte_ende": {
+            "v_oel_mittel_ms": round(float(last.get("v_oel_mittel_ms", 0.0)), 2),
+            "v_oel_p95_ms": round(float(last.get("v_oel_p95_ms", 0.0)), 2),
+            "v_oel_max_ms": round(float(last.get("v_oel_max_ms", 0.0)), 2),
+            "v_saug_ms": round(float(last.get("v_saug_ms", 0.0)), 2),
+            "q_saug_lmin": round(float(last.get("q_saug_lmin", 0.0)), 2),
+            "q_saug_max_lmin": round(max((float(r.get("q_saug_lmin", 0.0)) for r in reihe), default=0.0), 2),
+            "f_interface_pct": round(float(last.get("f_interface_pct", 0.0)), 1),
+            "sv_m2_pro_l": round(float(last.get("sv_m2_pro_l", 0.0)), 2),
+            "sv_max_m2_pro_l": round(max((float(r.get("sv_m2_pro_l", 0.0)) for r in reihe), default=0.0), 2),
+            "d_sauter_proxy_mm": round(6.0 / max(float(last.get("sv_m2_pro_l", 0.01)), 0.01), 2),
+            "luft_blasen_zellen": int(last.get("luft_blasen", 0)),
+            "luft_blasen_max": max((int(r.get("luft_blasen", 0)) for r in reihe), default=0),
+            "p_oel_antrieb_W": round(float(last.get("p_oel_antrieb_W", 0.0)), 1),
+            "p_oel_antrieb_max_W": round(max((float(r.get("p_oel_antrieb_W", 0.0)) for r in reihe), default=0.0), 1),
+            "p_saug_W": round(float(last.get("p_saug_W", 0.0)), 1),
+            "e_kin_oel_J": round(float(last.get("e_kin_oel_J", 0.0)), 3),
+        } if "v_oel_mittel_ms" in last else {},
+        "messwerte_plot": str(mess_png) if mess_png else None,
         "still_pfad": str(still_path),
         "still_kb": still_kb,
         "mp4_pfad": str(mp4_path) if not args.hero_only else None,
@@ -969,6 +1149,7 @@ def main():
     ap.add_argument("--hero-only", action="store_true", help="Nur schnelles Early-/Mid-/Hero-Kontrollbild rendern (vor dem Video-Lauf)")
     ap.add_argument("--skip-lbm", action="store_true")
     ap.add_argument("--skip-vtk", action="store_true")
+    ap.add_argument("--nur-messwerte", action="store_true", help="Schneller GPU-Messlauf (~65 s): nur FluidX3D-Physik (v, S/V, Blasen, P_CFD, Q_saug) + 4-Panel-Plot, ohne VTK/Blender-Video")
     ap.add_argument("--nur-auswerten", action="store_true", help="Kein GPU-Lauf: nur bestehende kennwerte.json & Dateien pruefen und getriebe_oel_cfd3d_ergebnis.json schreiben")
     ap.add_argument("--kompakt", action="store_true", help="Kontextschutz fuer Muse/PI: leitet lange FluidX3D/Blender-Logs in lauf.log um und druckt nur kompaktes JSON + Gates")
     args = ap.parse_args()
@@ -1022,22 +1203,23 @@ def main():
             _run_step(["bash", "make.sh"], cwd=str(fx_dir), log_fh=log_fh, label="FX3D_MAKE")
             _run_step([str(fx_dir / "bin" / "FluidX3D")], cwd=str(fx_dir / "bin"), log_fh=log_fh, label="FX3D_RUN")
 
-        if not args.skip_vtk:
-            n_oil = phi_to_vtk_stls(raw_dir, oil_stl_dir, cfg)
-            if n_oil == 0:
-                raise RuntimeError("Keine VTK-Oel-STLs erzeugt!")
+        if not args.nur_messwerte:
+            if not args.skip_vtk:
+                n_oil = phi_to_vtk_stls(raw_dir, oil_stl_dir, cfg)
+                if n_oil == 0:
+                    raise RuntimeError("Keine VTK-Oel-STLs erzeugt!")
 
-        bscript = cfd_dir / "render_fx3d_gearbox_blender.py"
-        write_blender_script(bscript)
-        print(f"[BLENDER] Rendere ({args.res_x}x{args.res_y} @ {args.samples_video} spp, {args.fps} fps, hero_only={args.hero_only}) ...", flush=True)
-        _run_step([
-            "blender", "-b", "-P", str(bscript), "--",
-            str(housing_stl_dir), str(oil_stl_dir), str(out_charts),
-            str(args.samples_video), str(args.samples_hero), args.housing_style,
-            "1" if args.hero_only else "0",
-            str(args.res_x), str(args.res_y), str(args.fps), str(args.deg_per_frame), out_mp4,
-            str(args.rpm_start), str(args.rpm_end), str(args.helix_deg),
-        ], log_fh=log_fh, label="BLENDER_RENDER")
+            bscript = cfd_dir / "render_fx3d_gearbox_blender.py"
+            write_blender_script(bscript)
+            print(f"[BLENDER] Rendere ({args.res_x}x{args.res_y} @ {args.samples_video} spp, {args.fps} fps, hero_only={args.hero_only}) ...", flush=True)
+            _run_step([
+                "blender", "-b", "-P", str(bscript), "--",
+                str(housing_stl_dir), str(oil_stl_dir), str(out_charts),
+                str(args.samples_video), str(args.samples_hero), args.housing_style,
+                "1" if args.hero_only else "0",
+                str(args.res_x), str(args.res_y), str(args.fps), str(args.deg_per_frame), out_mp4,
+                str(args.rpm_start), str(args.rpm_end), str(args.helix_deg),
+            ], log_fh=log_fh, label="BLENDER_RENDER")
     finally:
         if log_fh is not None:
             log_fh.close()

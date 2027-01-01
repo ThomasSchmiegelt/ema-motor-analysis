@@ -25,6 +25,7 @@ ausgelegt: **ein Preset-Befehl**, **kompakte JSON-Ausgabe (< 30 Zeilen, kein Kon
 | **15-s-Full-HD-Drehzahlrampe** (`0 → 20.000 rpm`, `180` Frames @ `12 fps`) | Stufe 2b `--preset rampe15s --kompakt` | **~17 min** | `charts/getriebe_oelverteilung_3d_alu_15s_0_20krpm_1080p.mp4` |
 | **30-s-Full-HD-Drehzahlrampe** (`0 → 20.000 rpm`, `360` Frames @ `12 fps`, `3` Trägerumläufe) | Stufe 2b `--preset rampe30s --kompakt` | **~35 min** | `charts/getriebe_oelverteilung_3d_alu_30s_0_20krpm_1080p.mp4` |
 | **10-s-Full-HD-Volldrehzahl** (`20.000 rpm` konstant, `160` Frames @ `16 fps`) | Stufe 2b `--preset video10s --kompakt` | **~20 min** | `charts/getriebe_oelverteilung_3d_alu_10s_1080p.mp4` |
+| **Nur 3D-Physik-Messwerte + 4-Panel-Plot** (`v`, `S/V`, Blasen, `P_CFD [W]`, `Q_saug`, ohne Video) | Stufe 2b `--preset rampe30s --nur-messwerte --kompakt` | **~2 min** | `charts/getriebe_oel_cfd3d_messwerte.png` + JSON |
 | **Nur bestehende Rechnung prüfen** (ohne GPU-Lauf, sofortige Gates) | Stufe 2b `--preset rampe30s --nur-auswerten` | **< 1 s** | `charts/getriebe_oel_cfd3d_ergebnis.json` |
 
 ---
