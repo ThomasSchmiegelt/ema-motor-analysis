@@ -41,19 +41,23 @@ bash .agents/skills/sperrluft-luftspalt-studie/scripts/gpu_exklusiv.sh \
   python3 .agents/skills/getriebe-oelverteilung-cfd/scripts/run_getriebe_oel_cfd.py \
   --projekt 20261230_113128 --cfd3d --oel-lmin 6.0
 
-# Stufe 2b (echte Physik -> VTK -> Blender Frontalblick „transparentes Aluminium“):
+# Stufe 2b (echte Physik -> VTK -> Blender Frontalblick „transparentes Aluminium“, 10 s Full-HD 360°-Umlauf):
 bash .agents/skills/sperrluft-luftspalt-studie/scripts/gpu_exklusiv.sh \
   python3 .agents/skills/getriebe-oelverteilung-cfd/scripts/run_getriebe_fluidx3d_blender.py \
-    --projekt 20261230_113128 --bilder 64 --schritte 260 --housing-style alu --samples-video 160 --samples-hero 512
+    --projekt 20261230_113128 --bilder 160 --schritte 150 --fps 16 --deg-per-frame 2.25 \
+    --res-x 1920 --res-y 1080 --samples-video 128 --samples-hero 512 --housing-style alu \
+    --out-mp4 getriebe_oelverteilung_3d_alu_10s_1080p.mp4
 ```
 
 ## Hinweis zu Stufe 2b (FluidX3D + VTK + Blender 4 Cycles CUDA)
 
 - **Arbeitskopie:** `~/fluidx3d_cae_getriebe3d` (Original-`FluidX3D/` bleibt unangetastet!).
-- **Physik zuerst (`FluidX3D FP16S`):** `SURFACE + FORCE_FIELD + SUBGRID + VOLUME_FORCE + EQUILIBRIUM_BOUNDARIES` + `TYPE_E|TYPE_F`-Dauerstrahl-Fix auf `256×256×72` (`1,25 mm/Zelle`, `64×260 = 16.640` Schritte ≈ `134 ms`, `~3.900 MLUPS`):
-  - 4 tangentiale Eingriffs-Spritzdüsen auf die 4 Sonnen-/Planeten-Zwickel (`r=42 mm`, **kein Öl ins zentrale Lager**, Wellenbohrung `r < 24,5 mm` dicht!).
-  - Epizyklisches `FORCE_FIELD` (Sonne CW `(-y,+x)`, 4 Planeten CCW + Zentrifugal-Abschleudern, Sumpf-Mitnahme CW bei 6 Uhr nach links `-u_x`; `MOVING_BOUNDARIES` darf **nicht** zusammen mit `SURFACE` genutzt werden wegen `TYPE_MS = TYPE_S | TYPE_E`).
-- **Darstellung (`Blender 4 Cycles CUDA` via `blender-cad-rendering`):** Direkter **Frontalblick** auf alle 4 Planeten, Sonne und Hohlrad, **100 % ungeschnittene** Bauteile, **„transparentes Aluminium“** (`make_transparent_alu_mat()`, `LightPath`-Bypass), `18CrNiMo7-6`-Satin-Stahl, `160 spp` Video / `512 spp` Full-HD-Hero.
+- **Physik zuerst (`FluidX3D FP16S`):** `SURFACE + FORCE_FIELD + SUBGRID + VOLUME_FORCE + EQUILIBRIUM_BOUNDARIES` + `TYPE_E|TYPE_F`-Dauerstrahl-Fix auf `256×256×72` (`1,25 mm/Zelle`, `160×150 = 24.000` Schritte ≈ `193 ms`, `~2.740 MLUPS`, `~41 s` GPU-Laufzeit):
+  - **Keine statische Voxelisierung umlaufender Zahnräder!** Statisch gevoxelte `Gearbox_Planets.stl` (`0°/90°/180°/270°`) erzeugen in den ersten Frames einen künstlichen **Sägezahn-Abdruck im Öl**, der in der Luft stehen bleibt, sobald sich die Planeten weiterdrehen. Stattdessen nur glatte achsensymmetrische Festkörper (`r < 24,5 mm` dichte Lagerbohrung, `r <= 31,2 mm` Sonnenkern in der Zahnbreite, `r >= 129,5 mm` Hohlrad-Fußkreis mit 6-Uhr-Trockensumpf-Abfluss).
+  - **Pro Frame mit Blender synchronisiertes, umlaufendes `FORCE_FIELD` (`lbm.F.write_to_device()`):** Vor jedem Frame-Schritt `k` werden die 4 Planeten-Kraftfelder auf exakt `th_mid = (k - 0,5) · DEG_PER_FRAME` verschoben (identisch zu Blenders Willis-Kinematik `CarrierPivot +θ`, `Sun +5θ`, `Planet_m -112/42·θ` → `0,000°` Zahnschlupf; bei `160 × 2,25°` genau `360°` Trägerumlauf!).
+  - **Kraftfreie, abrissfeste Spritzdüsen (`SURFACE`-Regel):** Die 4 Düsen (`r = 124 mm`, `z = 232 mm` am Messing-Spritzring, `Ø 7,4 mm` ≈ `6` Zellen) **vor** `r_outer` initialisieren und ihre Mündungszone (`s_back ∈ [-5, 6,5]`) im `update_orbiting_force_field()` **zwingend kraftfrei** halten — sonst drückt ein vorbeiziehendes Planeten-Kraftfeld den `TYPE_E|TYPE_F`-Strahl ab Frame ~20 komplett ab!
+  - **Pflicht-Vorabcheck (`--hero-only`):** Immer zuerst `--hero-only` rendern (prüft sowohl **Frame 10** `*_early.png` auf Null-Zahnabdruck als auch **Frame 115** `*_still.png` auf kontinuierliche 4 Strahlen + Ölmenge + Renderzeit je Frame), bevor 160+ Full-HD-Frames laufen!
+- **Darstellung (`Blender 4 Cycles CUDA` via `blender-cad-rendering`):** Direkter **Frontalblick** auf alle 4 Planeten, Sonne und Hohlrad, **100 % ungeschnittene** Bauteile, **„transparentes Aluminium“** (`make_transparent_alu_mat()`, `LightPath`-Bypass), `visible_camera = False` für alle Studio-`AREA`-Lichter (verhindert weißes Hintergrundrechteck durch `Fill`!), `18CrNiMo7-6`-Satin-Stahl, `128 spp` Full-HD Video (`~6,3 s/Frame`) / `512 spp` Full-HD-Hero (`~23 s`).
 
 ## Erzeugte Ergebnisse in `~/cae_projekte/<pid>/charts/`
 

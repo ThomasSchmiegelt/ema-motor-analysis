@@ -67,14 +67,25 @@ venv/bin/python cae_cli.py luftspalt --from-project <pid> --projekt <pid> \
 
 ### C) Planetengetriebe-Ölverteilung 3D-Hybrid (FluidX3D → VTK → Transparentes Aluminium frontal)
 ```bash
+# 1) Schneller Pflicht-Vorabcheck (Early Frame 10 + Hero Frame 115, ~2 min):
 bash .agents/skills/sperrluft-luftspalt-studie/scripts/gpu_exklusiv.sh \
   python3 .agents/skills/getriebe-oelverteilung-cfd/scripts/run_getriebe_fluidx3d_blender.py \
-    --projekt 20261230_113128 --bilder 64 --schritte 260 --housing-style alu --samples-video 160 --samples-hero 512
+    --projekt 20261230_113128 --bilder 160 --schritte 150 --fps 16 --deg-per-frame 2.25 \
+    --res-x 1920 --res-y 1080 --samples-video 128 --samples-hero 512 --housing-style alu --hero-only
+
+# 2) Volles 10-Sekunden-Full-HD-Video (161 Frames @ 16 fps = 360° Trägerumlauf, --skip-lbm --skip-vtk):
+bash .agents/skills/sperrluft-luftspalt-studie/scripts/gpu_exklusiv.sh \
+  python3 .agents/skills/getriebe-oelverteilung-cfd/scripts/run_getriebe_fluidx3d_blender.py \
+    --projekt 20261230_113128 --bilder 160 --schritte 150 --fps 16 --deg-per-frame 2.25 \
+    --res-x 1920 --res-y 1080 --samples-video 128 --samples-hero 512 --housing-style alu \
+    --skip-lbm --skip-vtk --out-mp4 getriebe_oelverteilung_3d_alu_10s_1080p.mp4
 ```
 - **Eigene Arbeitskopie:** `~/fluidx3d_cae_getriebe3d` (`256×256×72`, `1,25 mm/Zelle`, `SURFACE + FORCE_FIELD + VOLUME_FORCE + EQUILIBRIUM_BOUNDARIES + SUBGRID + FP16S`).
-- **Kritische FluidX3D-Falle (`SURFACE` vs. `MOVING_BOUNDARIES`):** In FluidX3D trägt `TYPE_MS = 0x03 = TYPE_S | TYPE_E` dasselbe Bit wie `TYPE_S = 0x01`, sodass `surface_3` (`if(flags & TYPE_S) return;`) jede Fluidzelle neben einer bewegten Wand einfriert! **Lösung:** Für Freiflächen-Getriebe **immer `#define FORCE_FIELD`** statt `MOVING_BOUNDARIES` nutzen (null Bitkonflikt, `3.929 MLUPS`, echtes CW-/epizyklisches Zahn-Kraftfeld `lbm.F.x/y` + tangentiale Eingriffsdüsen + abgedichtete Lagerbohrung `r < 24,5 mm`).
+- **Kritische FluidX3D-Falle 1 (`SURFACE` vs. `MOVING_BOUNDARIES`):** In FluidX3D trägt `TYPE_MS = 0x03 = TYPE_S | TYPE_E` dasselbe Bit wie `TYPE_S = 0x01`, sodass `surface_3` (`if(flags & TYPE_S) return;`) jede Fluidzelle neben einer bewegten Wand einfriert! **Lösung:** Für Freiflächen-Getriebe **immer `#define FORCE_FIELD`** statt `MOVING_BOUNDARIES` nutzen (null Bitkonflikt!).
+- **Kritische FluidX3D-Falle 2 (Statische Zahnrad-Voxelisierung → Sägezahn-Abdruck im Öl!):** Umlaufende Zahnräder (`Gearbox_Planets.stl`) **niemals** statisch als `TYPE_S` voxeln — das Öl füllt sonst die festen Zahnlücken bei `0°/90°/180°/270°` und hinterlässt schwebende Zahnradkonturen, sobald Blender die Räder weiterdreht! **Lösung:** Nur glatte achsensymmetrische Festkörper (`r_bore`, `r_sun_c`, `r_outer = 129,5 mm` = Hohlrad-Fußkreis) + pro Frame synchron aktualisiertes, umlaufendes **`FORCE_FIELD` über `lbm.F.write_to_device()`** exakt auf dem Blender-Winkel `th_mid = (k - 0,5) · DEG_PER_FRAME`!
+- **Kritische FluidX3D-Falle 3 (`FORCE_FIELD` drückt `TYPE_E|TYPE_F`-Düsen ab!):** Sobald ein umlaufendes Kraftfeld die Düsenmündung streift oder die Bohrung `< 5,5` Zellen schmal ist, schnürt `SURFACE` den Dauerstrahl nach ~20 Frames ab (`oel_ml` stagniert, Innenraum trocknet aus). **Lösung:** Düsenbohrung **`≥ 6` Zellen** (`Ø 7,4 mm`), Düsen **vor** `r_outer` initialisieren und die Mündungszone (`s_back ∈ [-5, 6,5]`) im `FORCE_FIELD`-Update **immer auf `0` lassen**!
 - **Vorzeichen-Check Pflicht:** Drehrichtung im Blender-Frontalblick (`(-90°, +θ, -90°)` von `-X` nach `+X` = **CW im Bild**) entspricht in FreeCAD-Koordinaten `(-dy, +dx)` — bei 6 Uhr (`+Y_fc`) also **`-u_x` nach links**!
-- **Pflicht-Kombination mit `blender-cad-rendering`:** Alle Bauteile **ungeschnitten**, Gehäuse als **„transparentes Aluminium“** (`make_transparent_alu_mat()`, `LightPath`-Bypass), direkter Frontalblick auf Sonne & 4 Planeten, `flat_z_thresh=1.01` für VTK-Öl-STLs (`oil_%04d.stl`), `emission_sampling='NONE'`.
+- **Pflicht-Kombination mit `blender-cad-rendering`:** Alle Bauteile **ungeschnitten**, Gehäuse als **„transparentes Aluminium“** (`make_transparent_alu_mat()`, `LightPath`-Bypass), direkter Frontalblick auf Sonne & 4 Planeten, `visible_camera = False` für alle Studio-`AREA`-Lichter, `flat_z_thresh=1.01` für VTK-Öl-STLs (`oil_%04d.stl`), `emission_sampling='NONE'`.
 
 ---
 

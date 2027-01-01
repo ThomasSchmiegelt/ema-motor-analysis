@@ -96,6 +96,7 @@ def setup_studio_world_and_lights(scene, floor_z: float = -0.245):
         ld.size = sz
         ld.color = col
         lo = bpy.data.objects.new(name, ld)
+        lo.visible_camera = False
         lo.location = loc
         lo.rotation_euler = rot
         scene.collection.objects.link(lo)

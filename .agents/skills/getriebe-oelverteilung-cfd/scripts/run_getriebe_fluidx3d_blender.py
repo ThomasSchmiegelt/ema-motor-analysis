@@ -62,25 +62,23 @@ def write_setup_cpp(fx_dir: Path, out_raw: Path, cfg: dict):
     bx, by, bz = cfg["bx"], cfg["by"], cfg["bz"]
     n_bilder = cfg["n_bilder"]
     schritte = cfg["schritte"]
+    deg_per_frame = cfg["deg_per_frame"]
 
-    # 4 Eingriffs-Spritzduesen (45/135/225/315 deg, r=114 mm, z=248 mm IN der Zahnbreite b=46 mm!)
-    # TANGENTIAL auf die 4 einlaufenden Sonnen-/Planeten-Zahneingriffe gezielt (NICHT auf (0,0) -> kein Oel ins Lager!):
-    # Planeten liegen bei 0/90/180/270 deg (r_c=78,75 mm); bei CW-Drehung liegt der Einlauf-Zwickel
-    # bei (r_target=46 mm, planet_deg + 18 deg? Pruefung: CW im FC-System ist +deg: 0->90->180->270!
-    # Also liegt 45 deg exakt ZWISCHEN Planet 0 deg und Planet 90 deg -> Zwickel bei r=48 mm, deg=45-22=23 deg bzw. 45+18=63 deg!)
+    # 4 Eingriffs-Spritzduesen (45/135/225/315 deg, r=124 mm am Messing-Spritzring, z=232 mm axial vor der Verzahnung)
+    # schraeg-tangential in die 4 Sonnen-/Planeten-Zwickel (r=46 mm, z=258 mm) gezielt!
+    # Planeten werden NICHT statisch als TYPE_S voxelisiert (ZERO Saegezahn-Abdruck im Oel!), sondern ueber ein
+    # pro Frame mit Blender exakt synchronisiertes, umlaufendes epizyklisches FORCE_FIELD (lbm.F.write_to_device()).
     nozzles_cpp = []
     for k, deg in enumerate((45.0, 135.0, 225.0, 315.0)):
         a = math.radians(deg)
-        r_noz = 114.0
+        r_noz = 124.0
         ox_mm = r_noz * math.cos(a)
         oy_mm = r_noz * math.sin(a)
-        oz_mm = 248.0
-        # Zielpunkt exakt am Zahn-Eingriff zwischen Sonne (r=33,7) & Planet (r_c=78,75, r_p=47,25)
-        # -> streifend auf den einlaufenden Planeten-Zahneingriff (deg + 10 deg, r=42 mm), sicher ausserhalb Lager (r<24,5)!
-        a_tgt = math.radians(deg + 10.0)
-        tx_mm = 42.0 * math.cos(a_tgt)
-        ty_mm = 42.0 * math.sin(a_tgt)
-        tz_mm = 256.0
+        oz_mm = 232.0
+        a_tgt = math.radians(deg + 12.0)
+        tx_mm = 46.0 * math.cos(a_tgt)
+        ty_mm = 46.0 * math.sin(a_tgt)
+        tz_mm = 258.0
         vx, vy, vz = tx_mm - ox_mm, ty_mm - oy_mm, tz_mm - oz_mm
         vmag = math.sqrt(vx * vx + vy * vy + vz * vz)
         dx, dy, dz = vx / vmag, vy / vmag, vz / vmag
@@ -114,11 +112,11 @@ void main_setup() {{
     const float SI_SIGMA = 0.029f;      // [N/m]
     const float SI_G     = 9.81f;       // [m/s^2] nach +Y (FreeCAD Y=+200 ist UNTEN!)
     const float SI_U     = 12.43f;      // Duesenstrahl-Geschwindigkeit [m/s] (A-05)
-    const float D_NOZ_MM = 7.2f;        // aufgeloeste Kern-Oeffnung (~6 Zellen bei 1,25 mm) -> stabile Dauerstrahlen!
+    const float D_NOZ_MM = 7.4f;        // ~6 Zellen Durchmesser -> 100 % abrissfeste Dauerstrahlen in FluidX3D SURFACE!
     const float LBM_U    = 0.080f;
     const ulong N_BILDER = {n_bilder}ull;
     const ulong SCHRITTE = {schritte}ull;
-    const string STL     = "../stl/gearbox_active.stl";
+    const float DEG_PER_FRAME = {deg_per_frame:.6f}f;
     const string AUS     = "{out_raw}";
 
     const NozzleSpec nozzles[4] = {{ {", ".join(nozzles_cpp)} }};
@@ -128,98 +126,140 @@ void main_setup() {{
     const float lbm_f     = units.f(SI_RHO, SI_G);
     const float lbm_sigma = units.sigma(SI_SIGMA);
 
-    printf("\\nFX3D_STAGE:Gitter %ux%ux%u (%.3f mm/Zelle, 4 Duesen)\\n", Nx, Ny, Nz, CELL_MM);
+    printf("\\nFX3D_STAGE:Gitter %ux%ux%u (%.3f mm/Zelle, 4 Duesen, umlaufendes FORCE_FIELD %.3f deg/Frame)\\n",
+           Nx, Ny, Nz, CELL_MM, DEG_PER_FRAME);
     fflush(stdout);
 
-    // Schwerkraft +Y (FreeCAD +Y = unten!), plus leichter Umfangs-Drall ueber Startfeld
+    // Schwerkraft +Y (FreeCAD +Y = unten!)
     LBM lbm(Nx, Ny, Nz, lbm_nu, 0.0f, +lbm_f, 0.0f, lbm_sigma);
 
-    const float3 versatz = float3(-BOX_MIN_X/CELL_MM, -BOX_MIN_Y/CELL_MM, -BOX_MIN_Z/CELL_MM);
-    Mesh* netz = read_stl(get_exe_path()+STL, 1.0f/CELL_MM, float3x3(1.0f), versatz);
-    lbm.voxelize_mesh_on_device(netz, TYPE_S);
-
-    const float r_loch = 0.5f * D_NOZ_MM / CELL_MM;
-    const float r_wand = r_loch + 1.6f;
-    const float cx = -BOX_MIN_X / CELL_MM;
-    const float cy = -BOX_MIN_Y / CELL_MM;
-    const float r_outer = 138.0f / CELL_MM;   // Hohlrad-Aussenwand haelt Oel im Getriebekaeftig!
+    // KEINE statische Voxelisierung von Gearbox_Planets.stl / Gearbox_Sun.stl -> ZERO Saegezahn-Abdruck im Oel!
+    // Nur achsensymmetrische glatte Begrenzungen: Sonnenkern (r<=31,5 mm im Verzahnungsbereich),
+    // abgedichtete Lagerbohrung (r<24,5 mm), aeussere Hohlradwand (r>=136,5 mm) + 4 Spritzduesen-Huelsen.
+    const float r_loch  = 0.5f * D_NOZ_MM / CELL_MM;
+    const float r_wand  = r_loch + 1.5f;
+    const float cx      = -BOX_MIN_X / CELL_MM;
+    const float cy      = -BOX_MIN_Y / CELL_MM;
+    const float r_outer = 129.5f / CELL_MM;   // Hohlrad-Fusskreis (r=129,5 mm) -> Oel bleibt IN der Hohlradverzahnung!
     const float r_bore  = 24.5f / CELL_MM;    // Geschlossene Sonnen-Hohlwelle / Lagerdichtung -> KEIN Oel ins Lager!
-    const float y_sump  = (118.0f - BOX_MIN_Y) / CELL_MM; // realistischer seichter Trockensumpf unten!
-    // Exakte MOVING_BOUNDARIES-Winkelgeschwindigkeiten (in FreeCAD (x,y): CW im Bild = (-y, +x)!)
-    // Traeger dreht CW (omega_c > 0), Sonne CW (5 * omega_c), Planeten relativ CCW (-2,667 * omega_c) -> null Schlupf am Hohlrad!
-    // Epizyklisches FORCE_FIELD (100 % kompatibel mit SURFACE — kein TYPE_MS/TYPE_S-Bitkonflikt!):
-    // Sonne treibt Oel CW (-dy, +dx), 4 Planeten schleudern Oel epizyklisch (Traeger CW + Planet CCW + Zentrifugal)!
-    const float p_cx[4] = {{ 78.75f/CELL_MM,  0.0f, -78.75f/CELL_MM,  0.0f }};
-    const float p_cy[4] = {{  0.0f,  78.75f/CELL_MM,  0.0f, -78.75f/CELL_MM }};
-    const float f_sun_t  = 1.8e-4f;   // tangentiale CW-Zahnmitnahme an der Sonne (r=28..42 mm)
-    const float f_pl_t   = 1.4e-4f;   // tangentiale epizyklische Zahnmitnahme an allen 4 Planeten (r_rel=40..56 mm)
-    const float f_pl_cf  = 0.7e-4f;   // Zentrifugal-Abschleudern von den Planeten-Zaehnen!
-    const float f_cw_bg  = 0.45e-4f;  // leichter CW-Luft-/Traegerdrall im gesamten Getrieberaum (6 Uhr -> LINKS!)
+    const float r_sun_c = 31.2f / CELL_MM;    // Glatter achsensymmetrischer Sonnenrad-Kern im Zahnbreiten-Bereich
+    const float R_CAR   = 78.75f / CELL_MM;   // Exakter Planeten-Teilkreisradius R_C = 78,75 mm!
+    const float y_sump  = (118.0f - BOX_MIN_Y) / CELL_MM; // realistischer seichter Trockensumpf unten (~105 mL)!
+
+    // Umlaufendes epizyklisches FORCE_FIELD (100 % kompatibel mit SURFACE & synchron zu Blender Willis-Kinematik!):
+    // Traeger CW (+th_car in FC (x,y) -> (-dy,+dx)), Sonne CW (5x), Planeten im Laborsystem CCW (-5/3x) + moderates Abschleudern!
+    const float f_sun_t  = 1.7e-4f;   // tangentiale CW-Zahnmitnahme an der Sonne (r=31..43 mm)
+    const float f_sun_cf = 0.65e-4f;  // moderates Zentrifugal-Abschleudern von der Sonne in die 4 Planeteneingriffe
+    const float f_pl_t   = 1.5e-4f;   // tangentiale epizyklische Zahnmitnahme am Planeten-Kranz (r_rel=41,5..53 mm)
+    const float f_pl_cf  = 0.55e-4f;  // ausgewogenes Abschleudern -> aktiver Oelnebel an allen 4 Planeten (kein Austrocknen!)
+    const float f_pl_rep = 2.0e-4f;   // glatte radiale Verdraengung aus dem Planeten-Koerper (r_rel<41,5 mm)
+    const float f_car_t  = 0.65e-4f;  // CW-Traeger-Mitnahme der Planeten-Wirbelschleppe
+    const float f_cw_bg  = 0.35e-4f;  // sanfter globaler CW-Traegerdrall (6 Uhr -> nach LINKS -X!)
+
+    auto update_orbiting_force_field = [&](float th_car_rad) {{
+        float p_cx[4], p_cy[4], p_sin[4], p_cos[4];
+        for(int m=0; m<4; m++) {{
+            const float ang = (float)m * 1.57079633f + th_car_rad;
+            p_cos[m] = cosf(ang);
+            p_sin[m] = sinf(ang);
+            p_cx[m]  = R_CAR * p_cos[m];
+            p_cy[m]  = R_CAR * p_sin[m];
+        }}
+        parallel_for(lbm.get_N(), [&](ulong n) {{
+            if(lbm.flags[n]&(TYPE_S|TYPE_E)) {{
+                lbm.F.x[n] = 0.0f; lbm.F.y[n] = 0.0f; lbm.F.z[n] = 0.0f;
+                return;
+            }}
+            uint x=0u, y=0u, z=0u; lbm.coordinates(n, x, y, z);
+            // Spritzduesen-Muendungen (s_back in [-5, 6]) IMMER kraftfrei lassen -> 100 % stabile Dauerstrahlen!
+            for(int k=0; k<4; k++) {{
+                const NozzleSpec& nz_k = nozzles[k];
+                const float px = (float)x - nz_k.ox;
+                const float py = (float)y - nz_k.oy;
+                const float pz = (float)z - nz_k.oz;
+                const float s_back = -(px*nz_k.dx + py*nz_k.dy + pz*nz_k.dz);
+                if(s_back >= -5.0f && s_back <= 6.5f) {{
+                    const float qx = px + s_back*nz_k.dx;
+                    const float qy = py + s_back*nz_k.dy;
+                    const float qz = pz + s_back*nz_k.dz;
+                    if(qx*qx + qy*qy + qz*qz < (r_wand + 2.5f)*(r_wand + 2.5f)) {{
+                        lbm.F.x[n] = 0.0f; lbm.F.y[n] = 0.0f; lbm.F.z[n] = 0.0f;
+                        return;
+                    }}
+                }}
+            }}
+            const float dx_c  = (float)x - cx;
+            const float dy_c  = (float)y - cy;
+            const float rr_c  = sqrtf(dx_c*dx_c + dy_c*dy_c);
+            const float inv_r = 1.0f / fmaxf(rr_c, 1.0f);
+            const float z_mm  = BOX_MIN_Z + (float)z * CELL_MM;
+
+            // Globaler CW-Traegerdrall: bei 6 Uhr (+Y) exakt nach LINKS (-X)!
+            float fx_cell = -f_cw_bg * dy_c * inv_r;
+            float fy_cell = +f_cw_bg * dx_c * inv_r;
+            float fz_cell = 0.0f;
+
+            if(z_mm >= 234.0f && z_mm <= 284.0f) {{
+                const float r_mm = rr_c * CELL_MM;
+                // Sonnenrad-Zahnkranz (r = 31..43,5 mm): CW-Mitnahme + Abschleudern in die 4 Planeteneingriffe!
+                if(r_mm >= 30.5f && r_mm <= 43.5f) {{
+                    const float w_sun = fminf(1.0f, (43.5f - r_mm) / 6.0f);
+                    fx_cell += w_sun * (-f_sun_t * dy_c * inv_r + f_sun_cf * dx_c * inv_r);
+                    fy_cell += w_sun * (+f_sun_t * dx_c * inv_r + f_sun_cf * dy_c * inv_r);
+                }}
+                // Alle 4 umlaufenden Planeten (exakt auf aktuellem Blender-Winkel th_car_rad!):
+                for(int m=0; m<4; m++) {{
+                    const float rx = dx_c - p_cx[m];
+                    const float ry = dy_c - p_cy[m];
+                    const float r_pl = sqrtf(rx*rx + ry*ry);
+                    const float r_pl_mm = r_pl * CELL_MM;
+                    if(r_pl_mm < 53.0f) {{
+                        const float inv_p = 1.0f / fmaxf(r_pl, 0.5f);
+                        if(r_pl_mm < 41.5f) {{
+                            // Glatte Verdraengung aus dem Planeten-Koerper + CW-Traeger + CCW-Spin
+                            fx_cell += f_pl_rep * rx * inv_p + 0.55f * f_pl_t * ry * inv_p - f_car_t * p_sin[m];
+                            fy_cell += f_pl_rep * ry * inv_p - 0.55f * f_pl_t * rx * inv_p + f_car_t * p_cos[m];
+                        }} else {{
+                            // Glatter Planeten-Zahnkranz-Spritzbereich (41,5..53,0 mm) mit weichem Auslauf
+                            const float w_pl = (53.0f - r_pl_mm) / 11.5f;
+                            fx_cell += w_pl * (+f_pl_t * ry * inv_p + f_pl_cf * rx * inv_p - f_car_t * p_sin[m]);
+                            fy_cell += w_pl * (-f_pl_t * rx * inv_p + f_pl_cf * ry * inv_p + f_car_t * p_cos[m]);
+                            fz_cell += w_pl * 0.25e-4f * ((z_mm - 258.0f) / 28.0f);
+                        }}
+                    }}
+                }}
+            }}
+            lbm.F.x[n] = fx_cell;
+            lbm.F.y[n] = fy_cell;
+            lbm.F.z[n] = fz_cell;
+        }});
+    }};
 
     parallel_for(lbm.get_N(), [&](ulong n) {{
         uint x=0u, y=0u, z=0u; lbm.coordinates(n, x, y, z);
         const float dx_c = (float)x - cx;
         const float dy_c = (float)y - cy;
         const float rr_c = sqrtf(dx_c*dx_c + dy_c*dy_c);
+        const float z_mm = BOX_MIN_Z + (float)z * CELL_MM;
 
-        // Domain-Raender fest, nur unten im 3. Absaugstutzen offen (TYPE_E)
+        // Domain-Raender fest, nur unten im 3. Trockensumpf-Absaugstutzen offen (TYPE_E)
         if(x==0u||x==Nx-1u||y==0u||z==0u||z==Nz-1u) {{ lbm.flags[n] = TYPE_S; return; }}
         if(y>=Ny-2u) {{
-            if(fabsf(dx_c) < 18.0f/CELL_MM && z > 10u && z < Nz-10u) {{
+            if(fabsf(dx_c) < 24.0f/CELL_MM && z > 8u && z < Nz-8u) {{
                 lbm.flags[n] = TYPE_E;
-                lbm.u.y[n]   = 0.025f;
+                lbm.u.y[n]   = 0.045f;
             }} else {{
                 lbm.flags[n] = TYPE_S;
             }}
             return;
         }}
-        // Zentrale Sonnenwelle / Lagerabschirmung (r < 25 mm): dichter Festkoerper -> KEIN Oel im Lager!
-        if(rr_c < r_bore) {{
+        // Zentrale Sonnenwelle / Lagerabschirmung (r < 24,5 mm) + glatter Sonnenkern im Verzahnungsbereich (r <= 31,2 mm)
+        if(rr_c < r_bore || (rr_c < r_sun_c && z_mm >= 235.0f && z_mm <= 281.0f)) {{
             lbm.flags[n] = TYPE_S;
             return;
         }}
-        // Aeussere zylindrische Gehaeuse-/Hohlradwand (Oel bleibt im Gehaeuse!)
-        if(rr_c >= r_outer) {{
-            if((float)y > (120.0f - BOX_MIN_Y)/CELL_MM && fabsf(dx_c) < 28.0f/CELL_MM) {{
-                // offen lassen -> Abfluss in 3. Trockensumpf!
-            }} else {{
-                lbm.flags[n] = TYPE_S; return;
-            }}
-        }}
-        if(lbm.flags[n]&TYPE_S) return;
-
-        // FORCE_FIELD: reale CW- & Planeten-Zahn-Mitnahme + Zentrifugal-Abschleudern im Verzahnungsbereich!
-        float fx_cell = 0.0f, fy_cell = 0.0f;
-        const float z_mm = BOX_MIN_Z + (float)z * CELL_MM;
-        const float inv_r = 1.0f / fmaxf(rr_c, 1.0f);
-        // Globaler CW-Traegerdrall: bei 6 Uhr (+Y) exakt nach LINKS (-X)!
-        fx_cell += -f_cw_bg * dy_c * inv_r;
-        fy_cell += +f_cw_bg * dx_c * inv_r;
-        if(z_mm >= 232.0f && z_mm <= 286.0f) {{
-            // Sonnenrad-Zahnkranz (r = 28..42 mm): starker CW-Mitnahme- & Abschleuderimpuls!
-            const float r_mm = rr_c * CELL_MM;
-            if(r_mm >= 28.0f && r_mm <= 43.0f) {{
-                fx_cell += -f_sun_t * dy_c * inv_r + 0.5f * f_pl_cf * dx_c * inv_r;
-                fy_cell += +f_sun_t * dx_c * inv_r + 0.5f * f_pl_cf * dy_c * inv_r;
-            }}
-            // Alle 4 Planetenraeder: epizyklisch CCW um eigenen Bolzen + Zentrifugal-Abschleudern!
-            for(int k=0; k<4; k++) {{
-                const float rx = dx_c - p_cx[k];
-                const float ry = dy_c - p_cy[k];
-                const float r_pl_mm = sqrtf(rx*rx + ry*ry) * CELL_MM;
-                if(r_pl_mm >= 40.0f && r_pl_mm <= 56.0f) {{
-                    const float inv_p = 1.0f / fmaxf(sqrtf(rx*rx + ry*ry), 1.0f);
-                    // Planet CCW (+ry, -rx) + radial nach aussen abschleudern (+rx, +ry)!
-                    fx_cell += +f_pl_t * ry * inv_p + f_pl_cf * rx * inv_p;
-                    fy_cell += -f_pl_t * rx * inv_p + f_pl_cf * ry * inv_p;
-                }}
-            }}
-        }}
-        lbm.F.x[n] = fx_cell;
-        lbm.F.y[n] = fy_cell;
-        lbm.F.z[n] = 0.0f;
-
-        // 4 kontinuierliche Spritzduesen (TYPE_E | TYPE_F Dauerstrahl!)
+        // 4 kontinuierliche Spritzduesen (TYPE_E | TYPE_F Dauerstrahl!) VOR r_outer pruefen,
+        // damit die Duesen-Rueckseite (r=124..131 mm) sauber im Gehaeuse sitzt und NICHT von r_outer abgeschnitten wird!
         for(int k=0; k<4; k++) {{
             const NozzleSpec& nz_k = nozzles[k];
             const float px = (float)x - nz_k.ox;
@@ -254,15 +294,23 @@ void main_setup() {{
                 return;
             }}
         }}
+        // Aeussere zylindrische Gehaeuse-/Hohlradwand (Oel bleibt IN der Hohlradverzahnung, unten oeffnet sich der 3. Trockensumpf!)
+        if(rr_c >= r_outer) {{
+            if((float)y > (114.0f - BOX_MIN_Y)/CELL_MM && fabsf(dx_c) < 30.0f/CELL_MM) {{
+                // offen lassen -> Abfluss in 3. Trockensumpf!
+            }} else {{
+                lbm.flags[n] = TYPE_S; return;
+            }}
+        }}
 
-        // Seichter ATF-Trockensumpf unten im Gehaeuse (~120 mL) — KORREKTE CW-Mitnahme (-u_x -> nach LINKS / 9 Uhr!)
+        // Seichter ATF-Trockensumpf unten im Gehaeuse (~105 mL) — KORREKTE CW-Mitnahme (-u_x -> nach LINKS / 9 Uhr!)
         if((float)y >= y_sump && rr_c < r_outer && z > 10u && z < Nz-10u) {{
             lbm.flags[n] = TYPE_F;
             lbm.phi[n]   = 1.0f;
             lbm.u.x[n]   = -0.032f; // CW-Drehrichtung bei 6 Uhr = nach LINKS (-FC_X)!
             return;
         }}
-        // Vier vorgefuellte Start-Strahlkerne tangential Richtung Sonnen-/Planeteneingriff + leichter Plansch-Schleier an den Planeten
+        // Vier schlanke Start-Strahlkerne tangential Richtung Sonnen-/Planeteneingriff
         for(int k=0; k<4; k++) {{
             const NozzleSpec& nz_k = nozzles[k];
             const float px = (float)x - nz_k.ox;
@@ -273,7 +321,7 @@ void main_setup() {{
             const float qy = py - s_fwd*nz_k.dy;
             const float qz = pz - s_fwd*nz_k.dz;
             const float rr = sqrtf(qx*qx + qy*qy + qz*qz);
-            if(s_fwd > 2.5f && s_fwd < 26.0f && rr < r_loch * 0.92f) {{
+            if(s_fwd > 2.5f && s_fwd < 24.0f && rr < r_loch * 0.90f) {{
                 lbm.flags[n] = TYPE_F;
                 lbm.phi[n]   = 1.0f;
                 lbm.u.x[n]   = LBM_U * nz_k.dx;
@@ -284,6 +332,7 @@ void main_setup() {{
         }}
     }});
 
+    update_orbiting_force_field(0.0f);
     lbm.run(0u);
     lbm.flags.read_from_device();
 
@@ -297,14 +346,31 @@ void main_setup() {{
     std::vector<unsigned char> phi_box;
 
     for(ulong k=0ull; k<=N_BILDER; k++) {{
-        if(k > 0ull) lbm.run(SCHRITTE);
+        if(k > 0ull) {{
+            // Dynamisches Kraftfeld auf exakten Traeger-Mittelwinkel zwischen Frame (k-1) und k schieben!
+            const float th_mid = ((float)k - 0.5f) * DEG_PER_FRAME * 0.0174532925f;
+            update_orbiting_force_field(th_mid);
+            lbm.F.write_to_device();
+            lbm.run(SCHRITTE);
+        }}
         lbm.phi.read_from_device();
         lbm.flags.read_from_device();
+
+        const float th_now = (float)k * DEG_PER_FRAME * 0.0174532925f;
+        float pcx_now[4], pcy_now[4];
+        for(int m=0; m<4; m++) {{
+            const float ang = (float)m * 1.57079633f + th_now;
+            pcx_now[m] = R_CAR * cosf(ang);
+            pcy_now[m] = R_CAR * sinf(ang);
+        }}
 
         double oel = 0.0; ulong nass = 0ull, haft = 0ull;
         uint x0 = Nx, y0 = Ny, z0 = Nz, x1 = 0u, y1 = 0u, z1 = 0u;
         for(uint z=0u; z<Nz; z++) {{
+            const float z_mm = BOX_MIN_Z + (float)z * CELL_MM;
+            const bool in_gear_z = (z_mm >= 234.0f && z_mm <= 284.0f);
             for(uint y=0u; y<Ny; y++) {{
+                const float dy_c = (float)y - cy;
                 for(uint x=0u; x<Nx; x++) {{
                     const ulong n = lbm.index(x, y, z);
                     if(lbm.flags[n]&TYPE_S) continue;
@@ -316,10 +382,20 @@ void main_setup() {{
                     if(z<z0) z0=z; if(z>z1) z1=z;
                     if(p > 0.5f) {{
                         nass++;
-                        if(x>0u && x<Nx-1u && y>0u && y<Ny-1u && z>0u && z<Nz-1u) {{
-                            if((lbm.flags[lbm.index(x-1u,y,z)]&TYPE_S)||(lbm.flags[lbm.index(x+1u,y,z)]&TYPE_S)||
-                               (lbm.flags[lbm.index(x,y-1u,z)]&TYPE_S)||(lbm.flags[lbm.index(x,y+1u,z)]&TYPE_S)||
-                               (lbm.flags[lbm.index(x,y,z-1u)]&TYPE_S)||(lbm.flags[lbm.index(x,y,z+1u)]&TYPE_S)) haft++;
+                        if(in_gear_z) {{
+                            const float dx_c = (float)x - cx;
+                            const float r_mm = sqrtf(dx_c*dx_c + dy_c*dy_c) * CELL_MM;
+                            bool near_gear = (r_mm <= 40.0f);
+                            if(!near_gear) {{
+                                for(int m=0; m<4; m++) {{
+                                    const float rx = dx_c - pcx_now[m];
+                                    const float ry = dy_c - pcy_now[m];
+                                    if((rx*rx + ry*ry) * (CELL_MM*CELL_MM) <= 53.0f*53.0f) {{
+                                        near_gear = true; break;
+                                    }}
+                                }}
+                            }}
+                            if(near_gear) haft++;
                         }}
                     }}
                 }}
@@ -384,6 +460,8 @@ def phi_to_vtk_stls(raw_dir: Path, stl_dir: Path, cfg: dict):
     from scipy.ndimage import gaussian_filter
 
     stl_dir.mkdir(parents=True, exist_ok=True)
+    for old_stl in stl_dir.glob("oil_*.stl"):
+        old_stl.unlink()
     cell = cfg["cell_mm"]
     bx, by, bz = cfg["bx"], cfg["by"], cfg["bz"]
     bins = sorted(raw_dir.glob("phi_*.bin"))
@@ -465,22 +543,34 @@ samples_vid = int(argv[3])
 samples_hero = int(argv[4])
 housing_style = argv[5] if len(argv) > 5 else "alu"
 hero_only = (len(argv) > 6 and argv[6] == "1")
+res_x = int(argv[7]) if len(argv) > 7 else 1920
+res_y = int(argv[8]) if len(argv) > 8 else 1080
+fps_vid = int(argv[9]) if len(argv) > 9 else 16
+deg_per_frame = float(argv[10]) if len(argv) > 10 else 2.25
+out_mp4_name = argv[11] if len(argv) > 11 else f"getriebe_oelverteilung_3d_{housing_style}.mp4"
 
 bpy.ops.wm.read_factory_settings(use_empty=True)
 scene = bpy.context.scene
-configure_cycles_no_oidn(scene, samples=samples_vid, adaptive_threshold=0.012, res_x=1280, res_y=720)
+configure_cycles_no_oidn(scene, samples=samples_vid, adaptive_threshold=0.011, res_x=res_x, res_y=res_y)
 scene.cycles.transparent_max_bounces = 8
 scene.cycles.max_bounces = 6
 scene.cycles.diffuse_bounces = 2
 scene.cycles.glossy_bounces = 3
 scene.view_settings.exposure = -0.25
 setup_studio_world_and_lights(scene, floor_z=-0.245)
-# Boden samtig-matt ohne ablenkenden weissen Glanzfleck bei Frontalblick
-if "Plane" in bpy.data.objects and bpy.data.objects["Plane"].data.materials:
-    fbsdf = bpy.data.objects["Plane"].data.materials[0].node_tree.nodes.get("Principled BSDF")
+# Boden samtig-matt (Schiefergrau) & Studio-Area-Lights fuer Kamera unsichtbar (kein weisses Rechteck hinter dem Getriebe!)
+fmat_floor = bpy.data.materials.get("StudioFloor")
+if fmat_floor and fmat_floor.use_nodes:
+    fbsdf = fmat_floor.node_tree.nodes.get("Principled BSDF")
     if fbsdf:
-        fbsdf.inputs["Roughness"].default_value = 0.72
-        fbsdf.inputs["Metallic"].default_value = 0.04
+        fbsdf.inputs["Base Color"].default_value = (0.065, 0.078, 0.098, 1.0)
+        fbsdf.inputs["Roughness"].default_value = 0.86
+        fbsdf.inputs["Metallic"].default_value = 0.02
+        if "Specular IOR Level" in fbsdf.inputs:
+            fbsdf.inputs["Specular IOR Level"].default_value = 0.08
+for _lo in bpy.data.objects:
+    if _lo.type == "LIGHT":
+        _lo.visible_camera = False
 
 M = make_industrial_mats()
 # Dunklerer satin-geschliffener Verguetungsstahl (18CrNiMo7-6) -> null Ueberstrahlung bei Frontalblick!
@@ -564,6 +654,7 @@ ld_rake.energy = 85.0
 ld_rake.size = 1.4
 ld_rake.color = (1.0, 0.98, 0.95)
 lo_rake = bpy.data.objects.new("RakeLight", ld_rake)
+lo_rake.visible_camera = False
 lo_rake.location = (-0.35, -0.78, 0.58)
 lo_rake.rotation_euler = (Vector((0.258, 0.0, -0.015)) - lo_rake.location).to_track_quat("-Z", "Y").to_euler()
 scene.collection.objects.link(lo_rake)
@@ -584,19 +675,19 @@ os.makedirs(frame_dir, exist_ok=True)
 for old in Path(frame_dir).glob("f_*.png"):
     old.unlink()
 
+early_idx = min(len(oil_files) - 1, 10)
 hero_idx = min(len(oil_files) - 1, max(0, int(len(oil_files) * 0.72)))
 oil_obj = None
 for i, ofp in enumerate(oil_files):
-    if hero_only and i != hero_idx:
+    if hero_only and i not in (early_idx, hero_idx):
         continue
     if oil_obj is not None:
         old_me = oil_obj.data
         bpy.data.objects.remove(oil_obj, do_unlink=True)
         bpy.data.meshes.remove(old_me)
     oil_obj = import_cad_stl(str(ofp), "FluidX3D_Oil", MAT_OIL_LBM, cut_x=False, angle_deg=60.0, flat_z_thresh=1.01)
-    # Exakte Willis-Synchronisation (CW um +X): Traeger +1,5 deg/Frame, Sonne +7,5 deg/Frame (5:1),
-    # jeder einzelne Planet -4,0 deg/Frame (-112/42 = -8/3) um seinen eigenen Bolzen -> 0,000 deg Schlupf!
-    th_car = math.radians(i * 1.5)
+    # Exakte Willis-Synchronisation (CW um +X), 100 % identisch mit FluidX3D DEG_PER_FRAME!
+    th_car = math.radians(i * deg_per_frame)
     th_sun = 5.0 * th_car
     th_pl_rel = -(112.0 / 42.0) * th_car
     sun.rotation_euler           = (th_sun, 0.0, 0.0)
@@ -604,13 +695,23 @@ for i, ofp in enumerate(oil_files):
     for po in planet_objs:
         po.rotation_euler = (th_pl_rel, 0.0, 0.0)
 
+    if hero_only and i == early_idx:
+        import time as _t
+        _t0 = _t.time()
+        early_png = os.path.join(out_charts, f"getriebe_oelverteilung_3d_{housing_style}_early.png")
+        scene.render.filepath = early_png
+        bpy.ops.render.render(write_still=True)
+        print(f"[EARLY] Frame {i} ({res_x}x{res_y} @ {samples_vid} spp) in {_t.time()-_t0:.2f} s -> {early_png}", flush=True)
+
     if not hero_only:
         fp = os.path.join(frame_dir, f"f_{i:03d}.png")
         scene.render.filepath = fp
         bpy.ops.render.render(write_still=True)
+        if i % 20 == 0 or i == len(oil_files) - 1:
+            print(f"[VIDEO] Frame {i+1}/{len(oil_files)} fertig", flush=True)
 
     if i == hero_idx:
-        # Hero-Standbild in Full-HD @ 512 spp aus voll entwickelter FluidX3D-Stroemung!
+        # Hero-Standbild in Full-HD @ samples_hero aus voll entwickelter FluidX3D-Stroemung!
         scene.render.resolution_x = 1920
         scene.render.resolution_y = 1080
         scene.cycles.samples = samples_hero
@@ -618,14 +719,14 @@ for i, ofp in enumerate(oil_files):
         hero_png = os.path.join(out_charts, f"getriebe_oelverteilung_3d_{housing_style}_still.png")
         scene.render.filepath = hero_png
         bpy.ops.render.render(write_still=True)
-        print(f"[HERO] OK -> {hero_png}")
-        scene.render.resolution_x = 1280
-        scene.render.resolution_y = 720
+        print(f"[HERO] OK (Frame {i}) -> {hero_png}", flush=True)
+        scene.render.resolution_x = res_x
+        scene.render.resolution_y = res_y
         scene.cycles.samples = samples_vid
-        scene.cycles.adaptive_threshold = 0.012
+        scene.cycles.adaptive_threshold = 0.011
 
 if not hero_only:
-    encode_mp4(frame_dir, os.path.join(out_charts, f"getriebe_oelverteilung_3d_{housing_style}.mp4"), fps=14, crf=18)
+    encode_mp4(frame_dir, os.path.join(out_charts, out_mp4_name), fps=fps_vid, crf=18)
 '''
     path.write_text(code, encoding="utf-8")
 
@@ -634,13 +735,19 @@ def main():
     ap = argparse.ArgumentParser(description="Echte 2-Stufen-Oelsimulation: FluidX3D -> VTK -> Blender 4 Cycles CUDA")
     ap.add_argument("--projekt", default="20261230_113128")
     ap.add_argument("--fx-dir", default=str(Path.home() / "fluidx3d_cae_getriebe3d"))
-    ap.add_argument("--bilder", type=int, default=36)
-    ap.add_argument("--schritte", type=int, default=120)
-    ap.add_argument("--samples-video", type=int, default=160)
+    ap.add_argument("--bilder", type=int, default=160)
+    ap.add_argument("--schritte", type=int, default=150)
+    ap.add_argument("--fps", type=int, default=16)
+    ap.add_argument("--deg-per-frame", type=float, default=2.25, help="Traegerwinkel pro Frame [deg] (160*2.25 = exakt 360 deg!)")
+    ap.add_argument("--res-x", type=int, default=1920)
+    ap.add_argument("--res-y", type=int, default=1080)
+    ap.add_argument("--samples-video", type=int, default=128)
     ap.add_argument("--samples-hero", type=int, default=512)
+    ap.add_argument("--out-mp4", default="", help="Optionaler Dateiname fuer das MP4 in charts/ (Default: getriebe_oelverteilung_3d_<style>.mp4)")
     ap.add_argument("--housing-style", choices=["alu", "glass"], default="alu", help="Gehaeuse-Optik: 'alu' (transparentes Aluminium) oder 'glass' (Plexiglas)")
-    ap.add_argument("--hero-only", action="store_true", help="Nur schnelles Full-HD-Kontrollbild rendern (vor dem Video-Lauf)")
+    ap.add_argument("--hero-only", action="store_true", help="Nur schnelles Early- + Full-HD-Kontrollbild rendern (vor dem Video-Lauf)")
     ap.add_argument("--skip-lbm", action="store_true")
+    ap.add_argument("--skip-vtk", action="store_true")
     args = ap.parse_args()
 
     proj = Path.home() / "cae_projekte" / args.projekt
@@ -658,39 +765,36 @@ def main():
         "cell_mm": 1.25,
         "bx": -160.0, "by": -160.0, "bz": 214.0,
         "n_bilder": args.bilder, "schritte": args.schritte,
+        "deg_per_frame": args.deg_per_frame,
     }
 
     if not args.skip_lbm:
-        # 1) Reales CAD-Hindernis-STL zusammenbauen
-        merged = fx_dir / "stl" / "gearbox_active.stl"
-        write_merged_stl([
-            housing_stl_dir / "Gearbox_Sun.stl",
-            housing_stl_dir / "Gearbox_Planets.stl",
-        ], merged)
-
-        # 2) Alte Raw-Dateien leeren, setup.cpp schreiben, kompilieren & GPU-LBM starten
+        # Alte Raw-Dateien leeren, setup.cpp schreiben, kompilieren & GPU-LBM starten
         for f in raw_dir.glob("phi_*.bin"):
             f.unlink()
         write_setup_cpp(fx_dir, raw_dir, cfg)
         print("[FX3D] Kompiliere ~/fluidx3d_cae_getriebe3d ...")
         subprocess.run(["bash", "make.sh"], cwd=str(fx_dir), check=True)
-        print("[FX3D] Starte FluidX3D OpenCL-LBM (RTX 3090) ...")
+        print("[FX3D] Starte FluidX3D OpenCL-LBM (RTX 3090, dynamisches Kraftfeld) ...")
         subprocess.run([str(fx_dir / "bin" / "FluidX3D")], cwd=str(fx_dir / "bin"), check=True)
 
     # 3) VTK Isoflaechen-Extraktion (0,00 mm Offset!)
-    n_oil = phi_to_vtk_stls(raw_dir, oil_stl_dir, cfg)
-    if n_oil == 0:
-        raise RuntimeError("Keine VTK-Oel-STLs erzeugt!")
+    if not args.skip_vtk:
+        n_oil = phi_to_vtk_stls(raw_dir, oil_stl_dir, cfg)
+        if n_oil == 0:
+            raise RuntimeError("Keine VTK-Oel-STLs erzeugt!")
 
-    # 4) Photorealistisches Blender 4 Cycles CUDA Rendering im transparenten Plexiglas-Gehaeuse!
+    # 4) Photorealistisches Blender 4 Cycles CUDA Rendering im transparenten Aluminium-Gehaeuse!
     bscript = cfd_dir / "render_fx3d_gearbox_blender.py"
     write_blender_script(bscript)
-    print("[BLENDER] Rendere FluidX3D-Oel + transparentes Plexiglas-Getriebe ...")
+    out_mp4 = args.out_mp4 or f"getriebe_oelverteilung_3d_{args.housing_style}.mp4"
+    print(f"[BLENDER] Rendere FluidX3D-Oel ({args.res_x}x{args.res_y} @ {args.samples_video} spp, {args.fps} fps, {args.deg_per_frame} deg/f) ...")
     subprocess.run([
         "blender", "-b", "-P", str(bscript), "--",
         str(housing_stl_dir), str(oil_stl_dir), str(out_charts),
         str(args.samples_video), str(args.samples_hero), args.housing_style,
         "1" if args.hero_only else "0",
+        str(args.res_x), str(args.res_y), str(args.fps), str(args.deg_per_frame), out_mp4,
     ], check=True)
 
     print("[FERTIG] FluidX3D + VTK + Blender 4 Cycles CUDA erfolgreich abgeschlossen!")
