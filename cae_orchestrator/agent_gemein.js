@@ -110,7 +110,11 @@ function verarbeiten(e){
       links('wz', '$ ' + e.befehl); break;
     case 'ergebnis': kachelText(e); break;
     case 'bild':     kachelBild(e); break;
-    case 'bereit':   zugEnde(e); zustand('bereit'); break;
+    case 'bereit':
+      if(typeof nachZugBereit === 'function' && blaseText && blaseText.dataset.roh){
+        try{ nachZugBereit(blaseText.dataset.roh, e); }catch(_e){}
+      }
+      zugEnde(e); zustand('bereit'); break;
     case 'gesichert': gesichertZeigen(e); break;
     case 'gemerkt':  links('hinweis', '📣 ' + e.text +
                            '  (wird nach dem laufenden Zug übergeben)'); break;

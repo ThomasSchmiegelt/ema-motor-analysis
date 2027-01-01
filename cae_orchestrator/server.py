@@ -6866,6 +6866,13 @@ def cors(r):
     return r
 
 
+try:
+    import ema_sprache
+    ema_sprache.registriere(app)
+except Exception as _e_spr:
+    print(f"  (Sprachmodul nicht registriert: {_e_spr})")
+
+
 if __name__ == "__main__":
     print("=" * 50)
     print("E-Maschinen Analyse-Server")
@@ -6874,6 +6881,13 @@ if __name__ == "__main__":
     try:
         import ema_mobil
         print(ema_mobil.zugang_text(5000))
+        try:
+            import ema_sprache
+            hp = ema_sprache.starte_https_nebenserver(app, 5443)
+            if hp:
+                print(f"  🎙️ Smartphone-Sprach-HTTPS: https://{ema_mobil.lan_adresse()}:{hp}/m?t={ema_mobil.token()}")
+        except Exception as _e_tls:
+            print(f"  (HTTPS-Sprachserver nicht gestartet: {_e_tls})")
     except Exception as _e:
         print(f"  (Handy-Zugang nicht verfuegbar: {_e})")
     # Den Dateistand JETZT merken -- spaeter ist es zu spaet, dann steht die

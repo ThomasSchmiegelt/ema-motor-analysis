@@ -148,6 +148,7 @@ button.klein[aria-pressed="true"]{background:var(--akzent-tief);border-color:var
     <button role="tab" aria-selected="false" data-s="1"><span class="n">2</span>Querschnitt</button>
     <button role="tab" aria-selected="false" data-s="2"><span class="n">3</span>Punkte</button>
     <button role="tab" aria-selected="false" data-s="3"><span class="n">4</span>Ergebnis</button>
+    <button role="tab" aria-selected="false" data-s="4"><span class="n">5</span>🎙️ PI</button>
   </div>
 </header>
 
@@ -229,6 +230,28 @@ button.klein[aria-pressed="true"]{background:var(--akzent-tief);border-color:var
       Für die vollständige Kette die Oberfläche am Rechner benutzen.
     </p>
   </section>
+
+  <!-- ⑤ Smartphone-Sprachagent (PI + pi-speech CPU) -->
+  <section class="blatt" data-s="4">
+    <h2>🎙️ PI-Sprachagent</h2>
+    <p class="hint" id="m-spr-info">Sprich direkt mit dem lokalen E-Maschinen-Agenten (Parakeet STT + Supertonic TTS auf CPU, 0 MB VRAM).</p>
+    <div id="m-spr-warn" class="melde"></div>
+    <div class="karte" style="text-align:center;padding:18px 14px">
+      <button id="m-orb" onclick="mSpracheTippen()" style="width:112px;height:112px;border-radius:50%;border:2px solid #4ea1f3;background:#162436;color:#fff;font-size:36px;cursor:pointer;box-shadow:0 0 24px rgba(78,161,243,.28)">🎙️</button>
+      <div id="m-orb-txt" style="margin-top:10px;font-size:14px;color:var(--schrift)">Antippen zum Sprechen</div>
+      <div style="margin-top:12px;display:flex;gap:8px;justify-content:center;flex-wrap:wrap">
+        <label style="display:flex;align-items:center;gap:6px;font-size:13px">
+          <input type="checkbox" id="m-vorlesen" checked> Antworten vorlesen
+        </label>
+        <button class="klein" id="m-stopp" onclick="mAudioStopp()" style="display:none">⏹ Stopp</button>
+      </div>
+    </div>
+    <div class="karte" style="display:flex;gap:8px;padding:10px">
+      <input id="m-frage-inp" type="text" placeholder="Oder Frage eintippen …" style="flex:1;background:var(--tief);border:1px solid var(--linie);border-radius:7px;color:var(--schrift);padding:9px 10px;font-size:15px">
+      <button class="klein" onclick="mFrageTippen()">Senden</button>
+    </div>
+    <div id="m-chat" style="display:flex;flex-direction:column;gap:8px;margin-top:10px"></div>
+  </section>
 </main>
 
 <footer>
@@ -283,14 +306,15 @@ function melden(wo, art, text) {
 
 // ── Schritte ──────────────────────────────────────────────────────────────────
 function zeigeSchritt(s) {
-  Z.schritt = Math.max(0, Math.min(3, s));
+  Z.schritt = Math.max(0, Math.min(4, s));
   document.querySelectorAll('.blatt').forEach(b =>
     b.classList.toggle('an', +b.dataset.s === Z.schritt));
   document.querySelectorAll('.schritte button').forEach(b =>
     b.setAttribute('aria-selected', (+b.dataset.s === Z.schritt) ? 'true' : 'false'));
   document.querySelector('main').scrollTop = 0;
   const w = document.getElementById('weiter');
-  w.textContent = Z.schritt === 2 ? 'Rechnen' : (Z.schritt === 3 ? 'Neu rechnen' : 'Weiter');
+  w.textContent = Z.schritt === 2 ? 'Rechnen' : (Z.schritt === 3 ? 'Neu rechnen' : (Z.schritt === 4 ? '🎙️ Sprechen' : 'Weiter'));
+  if (Z.schritt === 4) mSpracheInit();
   document.getElementById('zurueck').style.visibility = Z.schritt ? 'visible' : 'hidden';
   if (Z.schritt === 1) { groesseAnpassen(); zeichnen(); }
   if (Z.schritt === 2) zeitSchaetzen();
@@ -299,7 +323,9 @@ document.querySelectorAll('.schritte button').forEach(b =>
   b.addEventListener('click', () => zeigeSchritt(+b.dataset.s)));
 document.getElementById('zurueck').addEventListener('click', () => zeigeSchritt(Z.schritt - 1));
 document.getElementById('weiter').addEventListener('click', () => {
-  if (Z.schritt === 2 || Z.schritt === 3) rechnen(); else zeigeSchritt(Z.schritt + 1);
+  if (Z.schritt === 2 || Z.schritt === 3) rechnen();
+  else if (Z.schritt === 4) mSpracheTippen();
+  else zeigeSchritt(Z.schritt + 1);
 });
 
 // ── ① Maße ────────────────────────────────────────────────────────────────────
@@ -734,6 +760,166 @@ async function start() {
   if ('serviceWorker' in navigator) {
     navigator.serviceWorker.register('sw.js', { scope: '/m' }).catch(() => {});
   }
+}
+
+// ── Smartphone-Sprachagent (PI + pi-speech CPU) ───────────────────────────────
+let M_REC = null, M_CHUNKS = [], M_AUDIO = null, M_POLL = null, M_AB = 0, M_LETZTE_ANTW = '';
+let M_AKT_TEXT = '', M_INIT = false;
+
+function mAudioStopp() {
+  if (M_AUDIO) { try { M_AUDIO.pause(); M_AUDIO.currentTime = 0; } catch (e) {} M_AUDIO = null; }
+  const s = document.getElementById('m-stopp'); if (s) s.style.display = 'none';
+}
+
+function mChatBlase(wer, txt) {
+  const c = document.getElementById('m-chat'); if (!c || !txt) return;
+  const d = document.createElement('div');
+  d.className = 'karte';
+  d.style.borderLeft = wer === 'du' ? '3px solid #4ea1f3' : '3px solid #56c27b';
+  d.innerHTML = `<div style="font-size:11px;opacity:.7;margin-bottom:4px">${wer === 'du' ? 'Du' : '🤖 PI-Agent'}</div>` +
+                `<div style="white-space:pre-wrap;font-size:14px;line-height:1.45"></div>`;
+  d.lastChild.textContent = txt;
+  c.prepend(d);
+}
+
+async function mVorlesen(txt) {
+  const chk = document.getElementById('m-vorlesen');
+  if (!chk || !chk.checked || !txt) return;
+  mAudioStopp();
+  const ot = document.getElementById('m-orb-txt'), stp = document.getElementById('m-stopp');
+  if (ot) ot.textContent = '🔊 Erzeuge Sprachausgabe …';
+  try {
+    const r = await fetch('/sprache/sprechen', {
+      method: 'POST', headers: kopf(),
+      body: JSON.stringify({ text: txt, language: 'de', speed: 1.05 })
+    });
+    if (!r.ok) { if (ot) ot.textContent = 'Antippen zum Sprechen'; return; }
+    const url = URL.createObjectURL(await r.blob());
+    M_AUDIO = new Audio(url);
+    if (stp) stp.style.display = '';
+    if (ot) ot.textContent = '🔊 PI spricht … (Stopp zum Unterbrechen)';
+    M_AUDIO.onended = () => {
+      URL.revokeObjectURL(url); M_AUDIO = null;
+      if (stp) stp.style.display = 'none';
+      if (ot) ot.textContent = 'Antippen zum Sprechen';
+    };
+    await M_AUDIO.play();
+  } catch (e) {
+    if (ot) ot.textContent = 'Tippen zum Abspielen (' + e.message + ')';
+  }
+}
+
+async function mFrageSenden(txt) {
+  txt = (txt || '').trim(); if (!txt) return;
+  mChatBlase('du', txt);
+  const ot = document.getElementById('m-orb-txt');
+  if (ot) ot.textContent = '⚙ PI arbeitet …';
+  try {
+    const r = await fetch('/m/agent/frage', {
+      method: 'POST', headers: kopf(), body: JSON.stringify({ text: txt })
+    });
+    const d = await r.json();
+    if (!d.ok) melden('m-spr-warn', 'fehler', d.grund || d.error || 'Agent nicht erreichbar');
+    else melden('m-spr-warn', '', '');
+  } catch (e) {
+    melden('m-spr-warn', 'fehler', 'Verbindung fehlgeschlagen: ' + e.message);
+  }
+}
+
+function mFrageTippen() {
+  const inp = document.getElementById('m-frage-inp');
+  if (!inp || !inp.value.trim()) return;
+  const t = inp.value.trim(); inp.value = '';
+  mFrageSenden(t);
+}
+
+async function mSpracheTippen() {
+  mAudioStopp();
+  const orb = document.getElementById('m-orb'), ot = document.getElementById('m-orb-txt');
+  if (M_REC && M_REC.state === 'recording') { M_REC.stop(); return; }
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+    melden('m-spr-warn', 'warn',
+      'Mikrofon im WLAN braucht HTTPS! Öffne die Adresse über https://<Rechner-IP>:5443/m?t=… (steht beim Serverstart im Terminal).');
+    return;
+  }
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    M_CHUNKS = [];
+    const mime = MediaRecorder.isTypeSupported('audio/webm;codecs=opus') ? 'audio/webm;codecs=opus'
+               : (MediaRecorder.isTypeSupported('audio/mp4') ? 'audio/mp4' : '');
+    M_REC = mime ? new MediaRecorder(stream, { mimeType: mime }) : new MediaRecorder(stream);
+    M_REC.ondataavailable = ev => { if (ev.data && ev.data.size > 0) M_CHUNKS.push(ev.data); };
+    M_REC.onstop = async () => {
+      stream.getTracks().forEach(t => t.stop());
+      if (orb) { orb.textContent = '🎙️'; orb.style.background = '#162436'; orb.style.borderColor = '#4ea1f3'; }
+      if (ot) ot.textContent = '⏳ Erkenne Sprache …';
+      const blob = new Blob(M_CHUNKS, { type: M_REC.mimeType || 'audio/webm' });
+      const fd = new FormData();
+      fd.append('audio', blob, (M_REC.mimeType || '').includes('mp4') ? 'mic.mp4' : 'mic.webm');
+      try {
+        const r = await fetch('/sprache/hoeren', { method: 'POST', headers: { 'X-Mobil-Token': TOKEN }, body: fd });
+        const d = await r.json();
+        if (!d.ok) { melden('m-spr-warn', 'fehler', d.error || 'STT fehlgeschlagen'); if (ot) ot.textContent = 'Antippen zum Sprechen'; return; }
+        const txt = (d.text || '').trim();
+        if (!txt) { if (ot) ot.textContent = 'Nichts verstanden — erneut tippen'; return; }
+        if (/^(stopp?|ruhe|halt)[.! ]*$/i.test(txt)) { mAudioStopp(); if (ot) ot.textContent = 'Gestoppt.'; return; }
+        await mFrageSenden(txt);
+      } catch (e) {
+        melden('m-spr-warn', 'fehler', 'STT-Fehler: ' + e.message);
+      }
+    };
+    M_REC.start();
+    if (orb) { orb.textContent = '⏹'; orb.style.background = '#7a1f2b'; orb.style.borderColor = '#ff6b7a'; }
+    if (ot) ot.textContent = '🔴 Sprich jetzt — nochmal tippen zum Senden';
+  } catch (e) {
+    melden('m-spr-warn', 'fehler', 'Mikrofon abgelehnt: ' + e.message);
+  }
+}
+
+async function mPollAgent() {
+  if (Z.schritt !== 4) return;
+  try {
+    const r = await fetch('/m/agent/status?ab=' + M_AB, { headers: kopf() });
+    if (!r.ok) return;
+    const d = await r.json();
+    if (!d.ok) return;
+    for (const ev of (d.ereignisse || [])) {
+      if (ev.art === 'text') M_AKT_TEXT += (ev.text || '');
+      else if (ev.art === 'bereit') {
+        const antw = M_AKT_TEXT.trim(); M_AKT_TEXT = '';
+        if (antw && antw !== M_LETZTE_ANTW) {
+          M_LETZTE_ANTW = antw;
+          mChatBlase('pi', antw);
+          mVorlesen(antw);
+        }
+      } else if (ev.art === 'fehler' && ev.text) {
+        mChatBlase('pi', '⚠ ' + ev.text);
+      }
+    }
+    M_AB = d.n_gesamt || M_AB;
+  } catch (e) {}
+}
+
+async function mSpracheInit() {
+  if (!navigator.mediaDevices && location.protocol !== 'https:' && location.hostname !== 'localhost') {
+    melden('m-spr-warn', 'warn',
+      'Du bist per HTTP verbunden — für das Handy-Mikrofon bitte https://' + location.hostname + ':5443/m?t=… öffnen (Zertifikat einmal bestätigen).');
+  }
+  if (!M_INIT) {
+    M_INIT = true;
+    try {
+      const st = await (await fetch('/sprache/status')).json();
+      const info = document.getElementById('m-spr-info');
+      if (info && st.bereit) info.textContent = '✓ Lokale Sprache bereit (Parakeet + Supertonic · CPU, 0 MB VRAM).';
+      else if (info) info.textContent = '⏳ Sprachmodelle bitte am Rechner oder beim ersten Start laden.';
+    } catch (e) {}
+    // Aktuellen Ringpuffer-Stand merken, damit keine alten Antworten vorgelesen werden
+    try {
+      const a = await (await fetch('/m/agent/status?ab=999999', { headers: kopf() })).json();
+      M_AB = a.n_gesamt || 0;
+    } catch (e) {}
+  }
+  if (!M_POLL) M_POLL = setInterval(mPollAgent, 1500);
 }
 start();
 </script>

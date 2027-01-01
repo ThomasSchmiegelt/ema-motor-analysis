@@ -377,10 +377,19 @@
     <button class="chip" id="chip_links" style="bottom:92px"
             onclick="nachUnten('links')">⤓ Neues</button>
     <div id="block_eingabe" style="flex:0 0 auto;padding:10px;border-top:1px solid var(--rand);
-                background:var(--bg2);display:flex;gap:9px">
+                background:var(--bg2);display:flex;gap:7px;align-items:stretch">
       <textarea id="eingabe" rows="2" placeholder="Auftrag … (Enter senden, Shift+Enter Zeilenumbruch)"
                 style="flex:1" onkeydown="tastatur(event)"></textarea>
+      <button id="b_diktat" onclick="spracheAufnahme(false)" title="Diktieren (Parakeet STT lokal auf CPU)">🎙️</button>
+      <button id="b_sprachmodus" onclick="sprachModusToggle()" title="Sprachmodus: sprechen + Antworten automatisch vorlesen (pi-speech CPU)">🔊</button>
+      <button id="b_stumm" onclick="spracheStopp()" style="display:none;border-color:#a33" title="Sprachausgabe sofort stoppen">⏹</button>
       <button class="haupt" id="b_senden" onclick="senden()">Senden</button>
+    </div>
+    <div id="sprache_zeile" style="flex:0 0 auto;padding:0 10px 6px;background:var(--bg2);
+                font-size:11.5px;color:var(--tx2);display:flex;gap:10px;align-items:center;flex-wrap:wrap">
+      <span id="spr_status">🎙️ Lokale Sprache (CPU): prüfe …</span>
+      <button id="b_spr_laden" class="kknopf" style="display:none" onclick="spracheModelleLaden()">⬇ Sprachmodelle laden (1,1 GB)</button>
+      <select id="spr_stimme" style="width:auto;padding:2px 6px;font-size:11.5px;display:none"></select>
     </div>
     <!-- Zwischenruf: IMMER bedienbar, auch mitten im Zug. PI nimmt waehrend
          eines Zuges keinen zweiten Prompt an, also wird der Hinweis gemerkt
@@ -1073,11 +1082,182 @@ function zustand(s){
 // das geladene Modell samt Speicher und die Grafikkartenlast daneben; die ist
 // auf dieser Maschine der einzige belastbare Hinweis.
 function arbeitHoehe(){
-  // Genau so hoch wie die beiden Eingabeblöcke links — gemessen, nicht geraten.
-  const a = $('block_eingabe'), b = $('block_hinweis'), z = $('arbeit');
+  // Genau so hoch wie die Eingabeblöcke links — gemessen, nicht geraten.
+  const a = $('block_eingabe'), s = $('sprache_zeile'), b = $('block_hinweis'), z = $('arbeit');
   if(!a || !b || !z) return;
-  z.style.height = (a.offsetHeight + b.offsetHeight) + 'px';
+  z.style.height = (a.offsetHeight + (s ? s.offsetHeight : 0) + b.offsetHeight) + 'px';
 }
+
+// ── Lokale Sprach-Ein- und Ausgabe (pi-speech CPU, 0 MB VRAM) ───────────────
+let SPR_MODUS = false;
+let SPR_REC = null;
+let SPR_CHUNKS = [];
+let SPR_AUDIO = null;
+let SPR_BEREIT = false;
+let SPR_LETZTER_TEXT = '';
+
+async function spracheStatusPruefen(){
+  const st = $('spr_status'), bl = $('b_spr_laden'), sel = $('spr_stimme');
+  if(!st) return;
+  try{
+    const d = await (await fetch('/sprache/status')).json();
+    SPR_BEREIT = !!d.bereit;
+    if(d.bereit){
+      st.textContent = '🎙️ Sprache bereit (Parakeet + Supertonic · CPU, 0 MB VRAM)';
+      if(bl) bl.style.display = 'none';
+      const engs = (d.voices && Array.isArray(d.voices.engines)) ? d.voices.engines : [];
+      if(sel && engs.length){
+        const opts = [];
+        for(const eng of engs){
+          if(eng.state && eng.state !== 'ready') continue;
+          const eid = eng.id || eng.engine || '';
+          for(const v of (eng.voices || [])){
+            const id = typeof v === 'string' ? v : (v.id || v.name || '');
+            const lbl = typeof v === 'string' ? v : (v.name || v.id || '');
+            if(id) opts.push(`<option value="${esc(eid)}::${esc(id)}">${esc(eid)} · ${esc(lbl)}</option>`);
+          }
+        }
+        if(opts.length){ sel.innerHTML = opts.join(''); sel.style.display = ''; }
+      }
+    } else if(d.models && d.models.state === 'downloading'){
+      const pct = d.models.total ? Math.round(100 * d.models.done / d.models.total) : 0;
+      st.textContent = `⏳ Sprachmodelle laden … ${pct} %`;
+      if(bl) bl.style.display = 'none';
+      setTimeout(spracheStatusPruefen, 2500);
+    } else {
+      st.textContent = d.fehler ? ('⚠ Sprache: ' + d.fehler) : '🎙️ Sprachmodelle noch nicht geladen';
+      if(bl) bl.style.display = '';
+    }
+  }catch(e){
+    st.textContent = '🎙️ Sprachdienst nicht erreichbar';
+  }
+  arbeitHoehe();
+}
+
+async function spracheModelleLaden(){
+  const bl = $('b_spr_laden'); if(bl) bl.disabled = true;
+  await fetch('/sprache/laden', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({})});
+  setTimeout(spracheStatusPruefen, 1000);
+}
+
+function spracheStopp(){
+  if(SPR_AUDIO){ try{ SPR_AUDIO.pause(); SPR_AUDIO.currentTime = 0; }catch(e){} SPR_AUDIO = null; }
+  const bs = $('b_stumm'); if(bs) bs.style.display = 'none';
+}
+
+function sprachModusToggle(){
+  SPR_MODUS = !SPR_MODUS;
+  const b = $('b_sprachmodus');
+  if(b){
+    b.style.background = SPR_MODUS ? '#285e3c' : '';
+    b.style.borderColor = SPR_MODUS ? '#56c27b' : '';
+    b.textContent = SPR_MODUS ? '🔊 Ein' : '🔊';
+  }
+  if(!SPR_MODUS){ spracheStopp(); return; }
+  // Erster Klick entsperrt Browser-Audio und startet direkt Aufnahme
+  spracheAufnahme(true);
+}
+
+async function spracheAufnahme(autoSenden){
+  spracheStopp();
+  const bd = $('b_diktat'), st = $('spr_status');
+  if(SPR_REC && SPR_REC.state === 'recording'){
+    SPR_REC.stop();
+    return;
+  }
+  if(!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia){
+    if(st) st.textContent = '⚠ Mikrofon erfordert HTTPS (z. B. https://<IP>:5443/agent) oder localhost.';
+    return;
+  }
+  try{
+    const stream = await navigator.mediaDevices.getUserMedia({audio: true});
+    SPR_CHUNKS = [];
+    const mime = MediaRecorder.isTypeSupported('audio/webm;codecs=opus') ? 'audio/webm;codecs=opus'
+               : (MediaRecorder.isTypeSupported('audio/mp4') ? 'audio/mp4' : '');
+    SPR_REC = mime ? new MediaRecorder(stream, {mimeType: mime}) : new MediaRecorder(stream);
+    SPR_REC.ondataavailable = ev => { if(ev.data && ev.data.size > 0) SPR_CHUNKS.push(ev.data); };
+    SPR_REC.onstop = async () => {
+      stream.getTracks().forEach(t => t.stop());
+      if(bd){ bd.textContent = '🎙️'; bd.style.background = ''; }
+      if(st) st.textContent = '⏳ Erkenne Sprache (Parakeet CPU) …';
+      const blob = new Blob(SPR_CHUNKS, {type: SPR_REC.mimeType || 'audio/webm'});
+      const fd = new FormData();
+      fd.append('audio', blob, (SPR_REC.mimeType || '').includes('mp4') ? 'mic.mp4' : 'mic.webm');
+      try{
+        const r = await fetch('/sprache/hoeren', {method:'POST', body: fd});
+        const d = await r.json();
+        if(!d.ok){
+          if(st) st.textContent = '⚠ STT: ' + (d.error || 'fehlgeschlagen');
+          return;
+        }
+        const txt = (d.text || '').trim();
+        if(st) st.textContent = txt ? `✓ Erkannt (${d.ms} ms): „${txt.slice(0, 70)}“` : '🎙️ Nichts verstanden.';
+        if(!txt) return;
+        if(/^(stopp?|ruhe|halt|abbrechen)[.! ]*$/i.test(txt)){ spracheStopp(); return; }
+        if(autoSenden || SPR_MODUS){
+          if(LAEUFT){
+            if($('b_senden').disabled) await hinweisSenden(txt);
+            else await frageSenden(txt);
+          } else {
+            $('f_prompt').value = txt;
+          }
+        } else {
+          const el = LAEUFT ? $('eingabe') : $('f_prompt');
+          if(el){ el.value = (el.value ? el.value + ' ' : '') + txt; el.focus(); }
+        }
+      }catch(e){
+        if(st) st.textContent = '⚠ STT-Fehler: ' + e.message;
+      }
+    };
+    SPR_REC.start();
+    if(bd){ bd.textContent = '⏹'; bd.style.background = '#8b2635'; }
+    if(st) st.textContent = '🔴 Aufnahme läuft — nochmal 🎙️/⏹ klicken zum Senden …';
+  }catch(e){
+    if(st) st.textContent = '⚠ Mikrofon abgelehnt: ' + e.message;
+  }
+}
+
+async function spracheVorlesen(text){
+  if(!text || !SPR_BEREIT) return;
+  spracheStopp();
+  const bs = $('b_stumm'), st = $('spr_status'), sel = $('spr_stimme');
+  const body = {text, language: 'de', speed: 1.05};
+  if(sel && sel.value && sel.value.includes('::')){
+    const [eng, v] = sel.value.split('::');
+    if(eng) body.engine = eng;
+    if(v) body.voice = v;
+  }
+  if(st) st.textContent = '🔊 Erzeuge Sprachausgabe …';
+  try{
+    const r = await fetch('/sprache/sprechen', {
+      method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify(body)
+    });
+    if(!r.ok){ if(st) st.textContent = '⚠ TTS HTTP ' + r.status; return; }
+    const url = URL.createObjectURL(await r.blob());
+    SPR_AUDIO = new Audio(url);
+    if(bs) bs.style.display = '';
+    if(st) st.textContent = '🔊 Spricht … (⏹ zum Stoppen)';
+    SPR_AUDIO.onended = () => {
+      URL.revokeObjectURL(url); SPR_AUDIO = null;
+      if(bs) bs.style.display = 'none';
+      if(st) st.textContent = '🎙️ Sprache bereit (Parakeet + Supertonic · CPU, 0 MB VRAM)';
+    };
+    await SPR_AUDIO.play();
+  }catch(e){
+    if(st) st.textContent = '⚠ Audio-Wiedergabe blockiert: ' + e.message;
+  }
+}
+
+function nachZugBereit(roh, ev){
+  if(!SPR_MODUS || !roh) return;
+  // Keine alten Ringpuffer-Antworten beim Neuladen vorlesen!
+  if(ev && ev.t && (Date.now()/1000 - ev.t) > 15) return;
+  if(roh === SPR_LETZTER_TEXT) return;
+  SPR_LETZTER_TEXT = roh;
+  spracheVorlesen(roh);
+}
+
+spracheStatusPruefen();
 
 function lampe(an, symbol, kopf, text, klasse){
   const k = klasse || (an ? 'an' : 'aus');
