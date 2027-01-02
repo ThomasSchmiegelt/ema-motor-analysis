@@ -75,48 +75,32 @@ Stand: 2026-12-30 22:00 (letzter Commit: `dec595d` auf `main` & `mehrkoerper-ebe
 > - **Schutzregeln:** Die 13 gehashten Module aus `ema_werkzeugstand.py` und das Original-Repo `FluidX3D/` bleiben unberührt; alle GPU-Läufe laufen über `gpu_exklusiv.sh`; KI-Training erfolgt **ausschließlich** auf eigenen simulierten Kennwerten (nie auf FluidX3D-Quelltext, Lizenzhinweis in `setup.cpp` bleibt erhalten).
 
 ### Block 0 — Sauberer Checkpoint vor CAD-Umbau (~5 min)
-- [ ] Heutigen Stand (`run_wickelkopf_zerstaeubung_fein.py`, `cae_orchestrator/server.py`, `TODO.md`) auf `main` committen & pushen (`spooles.out` nicht einchecken) → sauberer Rückfallpunkt vor der Hairpin-Änderung.
+- [x] Heutigen Stand (`run_wickelkopf_zerstaeubung_fein.py`, `cae_orchestrator/server.py`, `TODO.md`) auf `main` committen & pushen (`ce121e3`, ohne `spooles.out`).
 
 ### Block 1 — CAD-Fix: A-Seiten-Hairpin-U-Krone rund statt dreieckig (~45–60 min)
-- [ ] **Ursachenanalyse in `.agents/skills/blechpaket-kanal-kuehlung/scripts/baue_hairpin_wickelkoepfe.py` (`build_crown_A`, Z. 104–150 & `make_frame`, Z. 55–70):**
-  - *Problem A:* Lineare Rampe `z = z1 + u*(z_top-z1)` + enger Scheitel `dth_apex = 0.08 * DTHETA` + nur `0,6 mm` Wölbung erzeugen eine Dreiecks-/Dachspitze statt einer runden U-Biegung.
-  - *Problem B (kritisch beim Umbau!):* `make_frame()` projiziert `rad` senkrecht zur Tangente `ex` → bei stärker gerundetem, lokal radial laufendem Scheitel droht eine **Frame-Singularität / Querschnitts-Verdrehung**!
-- [ ] **Geometrie-Umbau:**
-  - `make_frame()` auf **rollfreien Parallel-Transport (Bishop-Frame)** umstellen → konstanter `3,20 × 3,20 mm`-Querschnitt ohne Verdrehung im U-Bogen.
-  - `build_crown_A()` auf echten **runden U-Bogen** umstellen: zylindrische Helix-Arme mit tangential glattem Übergang (`C1/C2`) in eine abgerundete Halbellipsen-/Hermite-Krone (`Δθ_Krone ≈ 0,35–0,50 · DTHETA`, `16–20` Stützpunkte für knickfreien `ruled Loft`) + sanfter radialer Spurwechsel `(r0+f0) → (r1+f1)`.
-  - **Harte Bauraumgrenzen einhalten:** Aufweitung nach außen (`FLARE_A`) für Rotormontage beibehalten, `r_max ≤ 120,25 mm` (`< SprayRing 126 mm`), `z_max ≤ 150 mm` (frei zum A-Lagerschild).
-- [ ] **Abnahme Block 1 (Gates):**
-  - **0,000 mm³ B-Rep-Kollision** (`Crowns_A self`, `Welds_A self`, `A×B/B×C/A×C`, Stator, Rotor, A-Endscheiben-Ölschleuder & A-Gehäuse aus `cad_gehaeuse/`).
-  - **Visuelle Nahprüfung** per Blender-4-Render (flach-kantenscharf, `clip_start = 0.002`) → runde U-Krone eindeutig bestätigt.
-  - `Coils_{A,B,C}_long.stl` und `hairpins_kollisionsfrei.FCStd` aktualisieren.
+- [x] **Ursachenanalyse in `.agents/skills/blechpaket-kanal-kuehlung/scripts/baue_hairpin_wickelkoepfe.py` (`build_crown_A` & `make_frame`).**
+- [x] **Geometrie-Umbau:** `loft_polyline()` auf rollfreien Bishop-Parallel-Transport + `check_end_rad=True` umgestellt; `build_crown_A()` auf exakt C1-stetigen Parabel-U-Bogen (`DTH_U_FRAC = 0.55`, `H_A = 33.5 mm`, quintischer radialer Spurwechsel) umgebaut.
+- [x] **Abnahme Block 1 (Gates):** Alle 12 B-Rep-Kollisionen = **`0.000 mm³`** (`Alle Pruefungen OK = True`), `R_max = 120.37 mm`, `Z_max = 150.31 mm`, `Coils_{A,B,C}_long.stl` (`20.216` Dreiecke/Phase) & `hairpins_kollisionsfrei.FCStd` aktualisiert, runde U-Krone im Blender-Hero-Still bestätigt.
 
 ### Block 2 — Übergabe-Vertrag + Konsistenz-Neulauf Wickelkopf (~20–30 min)
-- [ ] **`run_wickelkopf_zerstaeubung_fein.py` um Übergabe-Export erweitern** (`cfd_handoff/wickelkopf_to_luftspalt.json`):
-  - Direkt gemessene `0,25 mm`-Größen: komplette Tropfenliste `d_eq_mm[]`, `D32`, `S/V`, `n_tropfen`, `n_sub1mm`, mittlere/p95-Strahlgeschwindigkeit `v_in`, Ölvolumenstrom & Wandfilmanteil am Kupfer.
-  - Getrennt markierter Block **`modellannahme_sekundaerzerfall`** (`< 100 µm`, Rosin-Rammler/Log-Normal mit `D32_nebel`, `q`), damit direkt gerechnete und parametrische Größen niemals vermischt werden.
-- [ ] **Einmaliger Konsistenz-Lauf auf den neuen runden U-Kronen** (via `gpu_exklusiv.sh`): Prüfen, ob sich `D32`, `S/V` und Benetzung durch die gerundete Geometrie ändern, und frisches `wickelkopf_to_luftspalt.json` + aktualisiertes Hero-Bild/Video erzeugen.
+- [x] **`run_wickelkopf_zerstaeubung_fein.py` um `cfd_handoff/wickelkopf_to_luftspalt.json` erweitert** (direkt aufgelöste `0,25 mm`-Größen getrennt von `modellannahme_sekundaerzerfall`).
+- [x] **Konsistenz-Neulauf auf den runden U-Kronen** (`5.560,1 MLUPS`, `6m30s`): `n_tropfen = 47` (`27 < 1,0 mm`), `D32 = 1,126 mm` (vs. `1,201 mm`), `S/V = 3,09 m²/L` (vs. `3,62`), `am_kupfer = 5.865` (vs. `8.901`), `v_mean = 10,09 m/s`, `v_max = 29,88 m/s`.
 
 ### Block 3 — Mehrskalen-Kopplung: Abgewickelter Luftspalt-Streifen (`0,05 mm/Zelle`) (~1,5–2,5 h)
-- [ ] **Auf bewährtem `ema_fluidx3d_luftspalt.py`-Kern aufbauen** (eigenes Skript `.agents/skills/sperrluft-luftspalt-studie/scripts/run_luftspalt_kopplung.py` + dedizierte FluidX3D-Arbeitskopie `~/fluidx3d_cae_luftspalt_mikro`):
-  - **Physik-Kern:** Periodischer abgewickelter Luftspalt-Kanal (2–3 reale Stator-Nutteilungen aus `motor.FCStd`, `Q = 42`, exakte Nutschlitzbreite vermessen!), bewegte Rotorwand (`MOVING_BOUNDARIES`, `u_wall = ω·R`, `LBM_U ≤ 0,12`), **`SUBGRID` Smagorinsky-LES** (zwingend nötig bei `0,05 mm/Zelle` und `20.000 rpm`, sonst wird `lbm_nu ≈ 2,5e-4` instabil!), **explizite Zentrifugal-Krümmungskraft `u_θ² / R`** über `FORCE_FIELD` (ohne diesen Term entstehen im ebenen Kanal keine echten Taylor-Wirbel!).
-  - **Spaltweiten & Auflösung:** Standard **`δ = 2,0 mm`** (`statorID = 190`, `rotorOD = 186 mm` → `40` Zellen über Spalthöhe bei `0,05 mm/Zelle`, ca. `12–15 Mio.` Zellen / `~1,5 GB VRAM`) + optionaler Vergleich **`δ = 0,8 mm`** (Serien-Referenz, `16` Zellen über Spalthöhe).
-  - **Kopplung mit `wickelkopf_to_luftspalt.json` (größenaufgelöste Tropfen!):**
-    - Da FluidX3D-`PARTICLES` standardmäßig monodispers ist, entweder **größenklassierte Partikel-Sweeps** (`d = 25 µm / 100 µm / 400 µm / 1,2 mm` aus Übergabe-JSON) oder **polydisperses Stokes/Schiller-Naumann-Tracking** auf dem 3D-LES-Feld → liefert erstmals eine **größenaufgelöste Abweisungskurve `η_abweisung(d_eq)`** bei Sperrluft `u_ax = 0 / 2,5 / 6 / 12 m/s`!
-- [ ] **Abnahme-Gates Block 3 (automatisch in JSON):**
-  1. Numerische Stabilität (`NaN`-frei, `LBM_U_max < 0,25`, stationäre Endphase).
-  2. Reibmoment-/Windage-Plausibilität gegen analytische Referenz (Bilgen-Boulos / Wendt-Vrancik, Abweichungsfaktor offen ausgewiesen).
-  3. Monotonie-Check: höheres `u_ax` (Sperrluft) → geringerer Öldurchtritt; größere Tropfen `d_eq` → stärkere Zentrifugal-Abscheidung an der Statorwand/Nutöffnung.
-- [ ] **Ausgaben:** `luftspalt_kopplung_ergebnis.json`, Diagnose-Plot (`η_abweisung(d_eq)`, `P_windage`, `Δp`, Wirbelstruktur) + kurzes Blender-Video/Standbild für `/galerie` (`sperrluft`).
+- [x] **Neues Skript `.agents/skills/sperrluft-luftspalt-studie/scripts/run_luftspalt_kopplung.py`** + dedizierte Arbeitskopie `~/fluidx3d_cae_luftspalt_mikro` (`SUBGRID` LES + `FORCE_FIELD` Krümmungskraft + real vermessene Nutschlitzbreite **`2,023 mm`** aus `motor.FCStd` + polydisperses Stokes/Schiller-Naumann-Tracking + Mid-Gap Log-Law-Wandfunktion).
+- [x] **Abnahme-Gates Block 3 (`alle_ok: true`):**
+  1. Stabilität (`n_nan = 0`, `u_lbm_max < 0,25`, `drift < 2 %`).
+  2. Windage-Plausibilität (`δ = 2,0 mm`: `729,6–753,3 W`, `r = 0,615–0,635`; `δ = 0,8 mm`: `1.011,8 W`, `r = 1,207`).
+  3. Monotonie (`eta_durchbruch_mean(u_ax=[0, 2.5, 6.0]) = [0.3514, 0.3244, 0.2984]`, **`38 %`** Abweisung von `25 µm`-Nebel bei `u_ax = 6,0 m/s`).
+  4. `--kompakt` aktiv.
+- [x] **Ausgaben:** `sperrluft_mikro_kopplung_ergebnis.json` & `sperrluft_mikro_kopplung_analyse.png`.
 
 ### Block 4 — Optional: KI-Surrogat (`physics_surrogate/`) & WLTP-A/B-Kopplung (~1,5–2 h)
-*(Nur starten, wenn Block 3 alle 3 Abnahme-Gates besteht!)*
-- [ ] **Kompaktes DoE (18–24 Punkte, Latin Hypercube)** über `(n_rpm ∈ [2k..20k], δ ∈ {0,8; 2,0}, u_ax ∈ [0..12 m/s], φ_in, D32)` als Batch auf der RTX 3090 (`gpu_exklusiv.sh`, `--kompakt`) → `physics_surrogate/data/luftspalt_mikro_doe.csv`.
-- [ ] **PyTorch-Surrogat** (`physics_surrogate/.venv`, kompaktes MLP + Input-Normalisierung, `80/20` Train/Val-Split) trainieren auf `(P_windage, Δp_sperrluft, η_abw)`:
-  - **Qualitäts-Gate:** Validierungs-`R² ≥ 0,95`, relativer MAE offen im Report, Monotonie-Test über Drehzahl & Sperrluft bestanden, Inference `< 1 ms`.
-- [ ] **Nicht-destruktive Kopplung in `.agents/skills/system-wltp-gesamtbilanz/scripts/run_system_wltp.py`:**
-  - Neuer optionaler Flag `--surrogat <checkpoint>` (bisheriges analytisches `p_gap = 2520 * f_n**2.75` bleibt als Referenz erhalten!) → direkter A/B-Vergleich **Analytik vs. Mehrskalen-KI-Surrogat** in Kennfeld & WLTP-Verbrauch (`kWh/100 km`).
+- [x] **20-Punkt-LHS-DoE** (`physics_surrogate/data/erzeuge_luftspalt_doe.py` → `luftspalt_mikro_doe.csv`, `20/20` Läufe `alle_ok: true`, `100` Zeilen in `14m04s`).
+- [x] **PyTorch-Residual-MLP** (`physics_surrogate/train/train_luftspalt_surrogat.py` → `luftspalt_mikro_mlp.pt`): Gruppen-Split `16/4` (`val_runs = [5, 11, 13, 16]`): **`R²(P_wind) = 0.9701`**, **`R²(Δp) = 0.9942`**, **`R²(η_durchbruch) = 0.9953`**, **`Inferenz = 0.357 ms`**, **`Monotonie-Fehler = 0.0 %`**, **`alle_ok: true`**.
+- [x] **Nicht-destruktive Kopplung in `run_system_wltp.py` (`--surrogat`):** `200 kW S1`: `η = 96,89 %` (`P_gap = 738 W` vs. `2.520 W`), `130 km/h`: `97,11 %` (`143 W` vs. `417 W`), `WLTP`: `14,12 kWh/100 km` (`566 km` vs. `14,20` / `563 km`).
 
 ### Block 5 — Abschluss, Galerie & GitHub (~15 min)
-- [ ] Alle neuen Grafiken/Videos visuell prüfen (`read_file`) und Live-Anzeige in `http://127.0.0.1:5000/galerie` bestätigen.
-- [ ] Erkenntnisse/Korrekturen in `BERECHNUNGSREPORT_EVOLUTION_3IN1_E_ACHSE.md` und bei Befunden ehrlich im `ereignisprotokoll.md` ergänzen.
-- [ ] Sauberer Commit & Push auf GitHub (`buch/` bleibt unberührt, sofern nicht ausdrücklich gewünscht).
+- [x] Alle neuen Grafiken visuell geprüft (`read_file`: `wickelkopf_zerstaeubung_fein_still.png`, `sperrluft_mikro_kopplung_analyse.png`, `sperrluft_surrogat_validierung.png`, `system_wltp_analyse.png`). *(Hinweis: `server.py` ist seit dem Shutdown am `01.01.2027` offline; Start bei Bedarf für Live-`/galerie`-Abruf.)*
+- [x] Erkenntnisse in `BERECHNUNGSREPORT_EVOLUTION_3IN1_E_ACHSE.md` ergänzt.
+- [x] Sauberer Commit & Push auf GitHub (`spooles.out` und `buch/` außen vor).

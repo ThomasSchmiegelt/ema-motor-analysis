@@ -16,7 +16,63 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 
 
-def eval_system_point(n_rpm: float, t_nm: float, optimized: bool = True):
+def load_surrogate(ckpt_path: str):
+    """Laedt optional das trainierte PyTorch-Residual-MLP fuer P_gap(n, spalt, u_ax, d_drop)."""
+    import torch
+    import torch.nn as nn
+
+    class ResidualBlock(nn.Module):
+        def __init__(self, dim: int):
+            super().__init__()
+            self.net = nn.Sequential(nn.Linear(dim, dim), nn.SiLU(), nn.Linear(dim, dim))
+            self.act = nn.SiLU()
+
+        def forward(self, x):
+            return self.act(x + self.net(x))
+
+    class LuftspaltResidualMLP(nn.Module):
+        def __init__(self, in_dim: int = 4, hidden: int = 64):
+            super().__init__()
+            self.inp = nn.Sequential(nn.Linear(in_dim, hidden), nn.SiLU())
+            self.b1 = ResidualBlock(hidden)
+            self.b2 = ResidualBlock(hidden)
+            self.b3 = ResidualBlock(hidden)
+            self.out = nn.Linear(hidden, 3)
+
+        def forward(self, x):
+            h = self.b3(self.b2(self.b1(self.inp(x))))
+            raw = self.out(h)
+            return torch.cat([
+                nn.functional.softplus(raw[:, 0:1]),
+                nn.functional.softplus(raw[:, 1:2]),
+                torch.sigmoid(raw[:, 2:3]),
+            ], dim=1)
+
+    ckpt = torch.load(ckpt_path, map_location="cpu", weights_only=False)
+    model = LuftspaltResidualMLP(in_dim=ckpt.get("in_dim", 4), hidden=ckpt.get("hidden", 64))
+    model.load_state_dict(ckpt["state_dict"])
+    model.eval()
+
+    def predict(n_rpm: float, spalt_mm: float = 2.0, u_ax_ms: float = 2.5, d_um: float = 60.0):
+        x = torch.tensor([[
+            n_rpm / 20000.0,
+            spalt_mm / 2.0,
+            u_ax_ms / 12.0,
+            math.log10(max(d_um, 1.0)) / 3.5,
+        ]], dtype=torch.float32)
+        with torch.no_grad():
+            y = model(x).numpy()[0]
+        p_wind_dry = float(np.expm1(y[0]))
+        dp_mbar = float(np.expm1(y[1]))
+        eta_d = float(y[2])
+        # Gekoppelter Luftspaltverlust: trockene Luft-Windage + Oelnebel-Aufschlag proportional zum Durchbruch
+        p_gap_eff = p_wind_dry + eta_d * 17680.0 * ((n_rpm / 20000.0) ** 2.75) * 0.15
+        return p_gap_eff, p_wind_dry, dp_mbar, eta_d
+
+    return predict, ckpt.get("metrics", {})
+
+
+def eval_system_point(n_rpm: float, t_nm: float, optimized: bool = True, surrogat_fn=None):
     """Gesamtverluste der 3-in-1-E-Achse am Betriebspunkt (n_rpm, t_nm) auf Motorwelle."""
     w = 2.0 * math.pi * max(n_rpm, 10.0) / 60.0
     p_mech = max(t_nm * w, 1.0)
@@ -29,7 +85,9 @@ def eval_system_point(n_rpm: float, t_nm: float, optimized: bool = True):
     p_mag = 410.0 * (f_n ** 2)
 
     # 2. Luftspalt & Sperrluft (P5a: 2,52 kW optimiert vs. 20,2 kW @ 2 % Oelnebel bei 20.000 rpm!)
-    if optimized:
+    if surrogat_fn is not None:
+        p_gap, _, _, _ = surrogat_fn(max(n_rpm, 2000.0))
+    elif optimized:
         p_gap = 2520.0 * (f_n ** 2.75)
     else:
         p_gap = 20200.0 * (f_n ** 2.75)
@@ -57,7 +115,7 @@ def eval_system_point(n_rpm: float, t_nm: float, optimized: bool = True):
     }
 
 
-def eval_wltp_vehicle(optimized: bool = True):
+def eval_wltp_vehicle(optimized: bool = True, surrogat_fn=None):
     """Realistische WLTP-Class-3b-Fahrwiderstandsrechnung (D-Segment Pkw: 1.950 kg, c_w*A=0,62 m^2, c_r=0,0085, r_rad=0,34 m, i_rad=10,2)."""
     r_w = 0.34
     i_rad = 10.2
@@ -79,7 +137,7 @@ def eval_wltp_vehicle(optimized: bool = True):
         f_road = (m_veh * g * c_r + 0.5 * rho_air * cwa * (v_ms ** 2)) * f_dyn
         t_mot_eff = (f_road * r_w) / i_rad
         n_rpm = (v_ms / (2.0 * math.pi * r_w)) * 60.0 * i_rad
-        pt = eval_system_point(n_rpm, t_mot_eff, optimized)
+        pt = eval_system_point(n_rpm, t_mot_eff, optimized, surrogat_fn=surrogat_fn)
         p_el_kw = pt["p_mech_kW"] + pt["p_loss_tot_W"] * 1e-3 + 0.45  # +450 W Bordnetz
         e_mech_kwh += pt["p_mech_kW"] * t_h
         e_elec_kwh += p_el_kw * t_h
@@ -91,7 +149,13 @@ def eval_wltp_vehicle(optimized: bool = True):
 def main():
     ap = argparse.ArgumentParser(description="P1-System: 3-in-1-E-Achsen-Wirkungsgradkennfeld & WLTP-Verbrauch")
     ap.add_argument("--projekt", default="20261230_113128")
+    ap.add_argument("--surrogat", default="", help="Optional: Pfad zu luftspalt_mikro_mlp.pt (Block 4)")
     args = ap.parse_args()
+
+    surrogat_fn = None
+    surrogat_metrics = None
+    if args.surrogat:
+        surrogat_fn, surrogat_metrics = load_surrogate(args.surrogat)
 
     proj_dir = Path.home() / "cae_projekte" / args.projekt
     out_charts = proj_dir / "charts"
@@ -126,6 +190,15 @@ def main():
         "WLTP_baseline": wltp_base,
         "WLTP_ersparnis_pct": round((wltp_base["kwh_100km"] - wltp_opt["kwh_100km"]) / wltp_base["kwh_100km"] * 100.0, 2),
     }
+    if surrogat_fn is not None:
+        s1_sur = eval_system_point(20000.0, 95.5, True, surrogat_fn=surrogat_fn)
+        bab_sur = eval_system_point(10400.0, 82.0, True, surrogat_fn=surrogat_fn)
+        wltp_sur = eval_wltp_vehicle(True, surrogat_fn=surrogat_fn)
+        summary["S1_200kW_20krpm_surrogat"] = s1_sur
+        summary["Autobahn_130kmh_surrogat"] = bab_sur
+        summary["WLTP_surrogat"] = wltp_sur
+        summary["surrogat_pfad"] = args.surrogat
+        summary["surrogat_metrics"] = surrogat_metrics
     json_path = out_charts / "system_wltp_ergebnis.json"
     json_path.write_text(json.dumps(summary, indent=2), encoding="utf-8")
 
@@ -177,6 +250,16 @@ def main():
 | **200 kW S1 @ `20.000 1/min`** | `η = {s1_base['eta_sys_pct']} %` (`{s1_base['p_loss_tot_W']/1e3:.2f} kW` Verlust) | **`η = {s1_opt['eta_sys_pct']} %`** (`{s1_opt['p_loss_tot_W']/1e3:.2f} kW` Verlust) | **`+{s1_opt['eta_sys_pct']-s1_base['eta_sys_pct']:.2f} %-Pkt.`** (`-{(s1_base['p_loss_tot_W']-s1_opt['p_loss_tot_W'])/1e3:.1f} kW`!) |
 | **130 km/h Autobahn (`10.400 rpm`)** | `η = {bab_base['eta_sys_pct']} %` | **`η = {bab_opt['eta_sys_pct']} %`** | **`+{bab_opt['eta_sys_pct']-bab_base['eta_sys_pct']:.2f} %-Pkt.`** |
 | **WLTP-Verbrauch / 80-kWh-Reichweite** | `{wltp_base['kwh_100km']} kWh/100 km` (`{wltp_base['reichweite_80kWh_km']:.0f} km`) | **`{wltp_opt['kwh_100km']} kWh/100 km`** (**`{wltp_opt['reichweite_80kWh_km']:.0f} km`**) | **`-{summary['WLTP_ersparnis_pct']} %`** (`+{wltp_opt['reichweite_80kWh_km']-wltp_base['reichweite_80kWh_km']:.0f} km`) |
+"""
+    if surrogat_fn is not None:
+        md += f"""
+## Zusatzspalte: 3-in-1 (KI-Surrogat, `0,05 mm/Zelle` Mikro-CFD)
+
+| Betriebspunkt | 3-in-1 Optimiert (analytisch) | **3-in-1 (KI-Surrogat)** | Δ `P_gap` |
+|---|---|---|---|
+| **200 kW S1 @ `20.000 1/min`** | `η = {s1_opt['eta_sys_pct']} %` (`P_gap = {s1_opt['p_gap_W']:.0f} W`) | **`η = {summary['S1_200kW_20krpm_surrogat']['eta_sys_pct']} %`** (`P_gap = {summary['S1_200kW_20krpm_surrogat']['p_gap_W']:.0f} W`) | `{summary['S1_200kW_20krpm_surrogat']['p_gap_W'] - s1_opt['p_gap_W']:+.0f} W` |
+| **130 km/h Autobahn (`10.400 rpm`)** | `η = {bab_opt['eta_sys_pct']} %` (`P_gap = {bab_opt['p_gap_W']:.0f} W`) | **`η = {summary['Autobahn_130kmh_surrogat']['eta_sys_pct']} %`** (`P_gap = {summary['Autobahn_130kmh_surrogat']['p_gap_W']:.0f} W`) | `{summary['Autobahn_130kmh_surrogat']['p_gap_W'] - bab_opt['p_gap_W']:+.0f} W` |
+| **WLTP-Verbrauch / 80-kWh-Reichweite** | `{wltp_opt['kwh_100km']} kWh/100 km` (`{wltp_opt['reichweite_80kWh_km']:.0f} km`) | **`{summary['WLTP_surrogat']['kwh_100km']} kWh/100 km`** (`{summary['WLTP_surrogat']['reichweite_80kWh_km']:.0f} km`) | `{summary['WLTP_surrogat']['kwh_100km'] - wltp_opt['kwh_100km']:+.2f} kWh/100 km` |
 """
     (out_charts / "system_wltp_bericht.md").write_text(md, encoding="utf-8")
     print(f"[P1-SYSTEM] FERTIG -> {json_path}")

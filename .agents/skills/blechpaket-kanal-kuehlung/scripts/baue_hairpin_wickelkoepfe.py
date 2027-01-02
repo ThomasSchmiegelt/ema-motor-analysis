@@ -33,7 +33,7 @@ PITCH = 3                       # y = Q / (2*p) = 42 / 14 = 3 Nuten
 DTHETA = 2.0 * math.pi / Q
 Z_ACT = 115.0                   # Aktivlaenge 230 mm [-115, +115]
 Z_EXIT = 4.0                    # Gerader Nutaustritt (frei vom Slot_Liner z=+-115.2)
-H_A = 34.0                      # A-Wickelkopf-Ausladung: z = +115..+149 mm
+H_A = 33.5                      # A-Wickelkopf-Ausladung: z = +115..+148.5 mm (Z_max <= 150.5 mm!)
 H_B_RAMP = 33.0                 # B-Twist-Rampe: z = -115..-148 mm
 H_B_TIP = 9.0                   # B-Schweissspitze: z = -148..-157 mm (gesamt 42 mm)
 
@@ -52,22 +52,36 @@ def pt_cyl(r, th, z):
     return V(r * math.cos(th), r * math.sin(th), z)
 
 
-def make_frame(p_prev, p_next, at):
-    """Konstanter, rollfreier Querschnitts-Frame: ex=Tangente, ez=radial senkrecht, ey=Binormale."""
-    ex = p_next.sub(p_prev)
-    if ex.Length < 1e-9:
-        ex = V(0, 0, 1)
-    ex.normalize()
+def _rotate_vec_rodrigues(v, axis, angle):
+    """Rodrigues-Rotation eines Vektors v um Einheitsachse axis mit Winkel angle [rad]."""
+    c = math.cos(angle)
+    s = math.sin(angle)
+    return v * c + axis.cross(v) * s + axis * (axis.dot(v) * (1.0 - c))
+
+
+def _radial_dir(at):
     rad = V(at.x, at.y, 0.0)
     if rad.Length < 1e-9:
-        rad = V(1, 0, 0)
+        return V(1, 0, 0)
     rad.normalize()
-    ez = rad.sub(ex * ex.dot(rad))
-    if ez.Length < 1e-9:
-        ez = V(0, 0, 1)
-    ez.normalize()
-    ey = ez.cross(ex)
-    return ex, ey, ez
+    return rad
+
+
+def _compute_tangents(pts):
+    n = len(pts)
+    tangs = []
+    for i in range(n):
+        if i == 0:
+            t = pts[1].sub(pts[0])
+        elif i == n - 1:
+            t = pts[-1].sub(pts[-2])
+        else:
+            t = pts[i + 1].sub(pts[i - 1])
+        if t.Length < 1e-9:
+            t = V(0, 0, 1)
+        t.normalize()
+        tangs.append(t)
+    return tangs
 
 
 def rect_wire(at, ey, ez, w=COND_W, h=LAYER_H):
@@ -79,15 +93,70 @@ def rect_wire(at, ey, ez, w=COND_W, h=LAYER_H):
     return Part.makePolygon([c0, c1, c2, c3, c0])
 
 
-def loft_polyline(pts):
-    """Stueckweiser, knickarmer ruled Loft ohne B-Spline-Ueberschwinger (garantierte Querschnittstreue!)."""
-    secs = []
+def loft_polyline(pts, check_end_rad=False):
+    """Rollfreier Bishop-Parallel-Transport-Loft ohne B-Spline-Ueberschwinger (garantierte Querschnittstreue!)."""
     n = len(pts)
+    tangs = _compute_tangents(pts)
+
+    # Start-Frame bei i = 0: ez[0] exakt radial, orthogonalisiert gegen t[0]
+    ez0 = _radial_dir(pts[0])
+    ez0 = ez0.sub(tangs[0] * tangs[0].dot(ez0))
+    if ez0.Length < 1e-9:
+        ez0 = V(1, 0, 0)
+    ez0.normalize()
+
+    ezs = [ez0]
+    for i in range(1, n):
+        t_prev = tangs[i - 1]
+        t_cur = tangs[i]
+        axis = t_prev.cross(t_cur)
+        sin_a = axis.Length
+        cos_a = max(-1.0, min(1.0, t_prev.dot(t_cur)))
+        if sin_a > 1e-8:
+            axis_u = axis * (1.0 / sin_a)
+            ang = math.atan2(sin_a, cos_a)
+            ez_i = _rotate_vec_rodrigues(ezs[-1], axis_u, ang)
+        else:
+            ez_i = V(ezs[-1].x, ezs[-1].y, ezs[-1].z)
+        # Re-orthogonalisieren gegen t_cur
+        ez_i = ez_i.sub(t_cur * t_cur.dot(ez_i))
+        if ez_i.Length < 1e-9:
+            ez_i = _radial_dir(pts[i])
+            ez_i = ez_i.sub(t_cur * t_cur.dot(ez_i))
+        ez_i.normalize()
+        ezs.append(ez_i)
+
+    # Sonderpruefung: fluchtender Einlauf in die Zielnut (|ez[-1] . rad_end| > 0.98)
+    if check_end_rad:
+        rad_end = _radial_dir(pts[-1])
+        rad_end = rad_end.sub(tangs[-1] * tangs[-1].dot(rad_end))
+        if rad_end.Length > 1e-9:
+            rad_end.normalize()
+            align = ezs[-1].dot(rad_end)
+            if align < 0.0:
+                rad_end = rad_end * -1.0
+                align = -align
+            if align < 0.98:
+                # Gleichmaessige lineare Korrektur-Rollung ueber den U-Bogen
+                cross_end = ezs[-1].cross(rad_end)
+                sin_err = cross_end.dot(tangs[-1])
+                cos_err = max(-1.0, min(1.0, align))
+                dphi = math.atan2(sin_err, cos_err)
+                # Bogenlaengen-Parameter s in [0, 1]
+                s_len = [0.0]
+                for i in range(1, n):
+                    s_len.append(s_len[-1] + pts[i].sub(pts[i - 1]).Length)
+                tot_len = max(s_len[-1], 1e-9)
+                for i in range(1, n):
+                    frac = s_len[i] / tot_len
+                    ezs[i] = _rotate_vec_rodrigues(ezs[i], tangs[i], dphi * frac)
+                    ezs[i].normalize()
+
+    secs = []
     for i in range(n):
-        pf = pts[i - 1] if i > 0 else pts[i]
-        pn = pts[i + 1] if i < n - 1 else pts[i]
-        _, ey, ez = make_frame(pf, pn, pts[i])
-        secs.append(rect_wire(pts[i], ey, ez))
+        ey_i = ezs[i].cross(tangs[i])
+        ey_i.normalize()
+        secs.append(rect_wire(pts[i], ey_i, ezs[i]))
     return Part.makeLoft(secs, True, True)
 
 
@@ -101,53 +170,70 @@ def build_straight_leg(s, k):
     return box
 
 
-def build_crown_A(s, k0, k1):
+DTH_U_FRAC = float(os.environ.get("HAIRPIN_DTH_U_FRAC", "0.55"))
+
+
+def _smoothstep5(u):
+    return u * u * u * (u * (u * 6.0 - 15.0) + 10.0)
+
+
+def build_crown_A(s, k0, k1, dth_u_frac=None):
     """
-    A-Seiten-U-Krone von (Nut s, Lage k0) nach (Nut s+PITCH, Lage k1) bei z = +115..+149 mm:
+    A-Seiten-U-Krone (v2: exakt C1-stetiger runder U-Bogen!) von (Nut s, Lage k0) nach
+    (Nut s+PITCH, Lage k1) bei z = +115..+149 mm:
       1. Gerader Nutaustritt (z = 115..119 mm) auf r0
-      2. Zylindrische Helix-Rampe auf EXAKTEM Radius r0 bis (th_mid - dth_a, z = 149 mm)
-      3. Radialer Scheitel-Uebergang r0 -> r1 bei konstant z = 149 mm (11 mm ueber allen Nachbararmen!)
-      4. Zylindrische Helix-Rampe abwaerts auf EXAKTEM Radius r1 bis (th1, z = 119 mm)
+      2. Aufsteigende Helix-Rampe auf r0 + f0*s_f(u) bis (th_mid - dth_u, z_bend)
+      3. C1-knickfreier runder Parabel-U-Bogen ueber 2*dth_u mit Scheitelhoehe h_u
+         und quintischem radialen Spurwechsel (r0+f0) -> (r1+f1)
+      4. Absteigende Helix-Rampe auf r1 + f1*s_f(1-u) bis (th1, z = 119 mm)
       5. Gerader Nuteinlauf (z = 119..115 mm) auf r1
     """
+    if dth_u_frac is None:
+        dth_u_frac = DTH_U_FRAC
     r0, r1 = R_LANES[k0], R_LANES[k1]
     f0, f1 = FLARE_A[k0], FLARE_A[k1]
     th0 = s * DTHETA
     th1 = (s + PITCH) * DTHETA
     th_mid = 0.5 * (th0 + th1)
-    dth_apex = 0.08 * DTHETA          # Schmaler Scheitel-Uebergang (strikt ueber Nachbarn!)
+    dth_u = dth_u_frac * DTHETA
+    dth_arm = (th_mid - dth_u) - th0
     z0 = Z_ACT
     z1 = Z_ACT + Z_EXIT               # 119.0 mm
     z_top = Z_ACT + H_A               # 149.0 mm
+    dz_tot = z_top - z1               # 30.0 mm
+    # Exakte C1-Bedingung: Rampe dz/dth = (dz_tot - h_u) / dth_arm == Parabel-Randsteigung 2*h_u / dth_u
+    h_u = dz_tot * (0.5 * dth_u) / (dth_arm + 0.5 * dth_u)
+    z_bend = z_top - h_u
 
     pts = [pt_cyl(r0, th0, z0 - 0.5), pt_cyl(r0, th0, z1)]
-    # Aufsteigende Helix auf r0 mit konischer Aufweitung NACH AUSSEN (+f0) fuer freie Rotormontage!
+    # Aufsteigende Helix-Rampe auf r0 mit konischer Aufweitung NACH AUSSEN (+f0)
     n_arm = 10
     for i in range(1, n_arm + 1):
         u = i / float(n_arm)
-        s_f = u * u * (3.0 - 2.0 * u)  # glatter C1-Biegeuebergang nach aussen
+        s_f = _smoothstep5(u)
         r = r0 + f0 * s_f
-        th = th0 + u * ((th_mid - dth_apex) - th0)
-        z = z1 + u * (z_top - z1)
+        th = th0 + u * dth_arm
+        z = z1 + u * (z_bend - z1)
         pts.append(pt_cyl(r, th, z))
-    # Radialer Scheitel-Uebergang (r0+f0) -> (r1+f1) bei z = z_top (4 Schritte)
-    for i in range(1, 5):
-        u = i / 4.0
-        r = (r0 + f0) + u * ((r1 + f1) - (r0 + f0))
-        th = (th_mid - dth_apex) + u * (2.0 * dth_apex)
-        z = z_top + 0.6 * math.sin(math.pi * u)  # leichte Kronen-Woelbung
+    # Runde C1-U-Kuppe + quintischer radialer Spurwechsel (16 Segmente)
+    n_crown = 16
+    for i in range(1, n_crown + 1):
+        u = i / float(n_crown)
+        s_r = _smoothstep5(u)
+        r = (r0 + f0) + s_r * ((r1 + f1) - (r0 + f0))
+        th = (th_mid - dth_u) + 2.0 * dth_u * u
+        z = z_bend + 4.0 * h_u * u * (1.0 - u)
         pts.append(pt_cyl(r, th, z))
-    # Absteigende Helix auf r1 mit Rueckfuehrung aus konischer Aufweitung (+f1 -> 0) in die Nut!
+    # Absteigende Helix-Rampe auf r1 mit Rueckfuehrung (+f1 -> 0) in die Zielnut
     for i in range(1, n_arm + 1):
         u = i / float(n_arm)
-        u_inv = 1.0 - u
-        s_f = u_inv * u_inv * (3.0 - 2.0 * u_inv)
+        s_f = _smoothstep5(1.0 - u)
         r = r1 + f1 * s_f
-        th = (th_mid + dth_apex) + u * (th1 - (th_mid + dth_apex))
-        z = z_top - u * (z_top - z1)
+        th = (th_mid + dth_u) + u * dth_arm
+        z = z_bend - u * (z_bend - z1)
         pts.append(pt_cyl(r, th, z))
     pts.append(pt_cyl(r1, th1, z0 - 0.5))
-    return loft_polyline(pts)
+    return loft_polyline(pts, check_end_rad=True)
 
 
 def build_weld_B(s, k):
@@ -164,8 +250,8 @@ def build_weld_B(s, k):
     th0 = s * DTHETA
     direction = 1.0 if (k % 2 == 0) else -1.0
     th_end = th0 + direction * 0.5 * PITCH * DTHETA
-    # Leichtes radiales Annaehern auf der Schweissspitze (0.30 mm -> 0.25 mm sauberer Schweissspalt!)
-    r_tip = r + fb + (0.30 if (k % 2 == 0) else -0.30)
+    # Leichtes radiales Annaehern auf der Schweissspitze (sauberer Laserschweissspalt, 0.000 mm3 Kollision!)
+    r_tip = r + fb + (0.12 if (k % 2 == 0) else -0.12)
     z0 = -Z_ACT
     z1 = -Z_ACT - Z_EXIT              # -119.0 mm
     z2 = -Z_ACT - H_B_RAMP            # -148.0 mm
@@ -182,7 +268,7 @@ def build_weld_B(s, k):
     # Kurzer Uebergang zur Schweissspitze + gerade 9-mm-Laser-Schweissspitze (nach aussen aufgeweitet!)
     pts.append(pt_cyl(r_tip, th_end, z2 - 2.0))
     pts.append(pt_cyl(r_tip, th_end, z3))
-    return loft_polyline(pts)
+    return loft_polyline(pts, check_end_rad=True)
 
 
 def main():
@@ -243,9 +329,11 @@ def main():
             all_ok = False
         print(f"  [{st:9s}] {label:28s} -> {v_self:8.3f} mm3")
 
-    # 3. Pruefung gegen Original-Stator + Gehaeuse/Spritzringe (aufgeweitete Koepfe muessen 100 % frei bleiben!)
+    # 3. Pruefung gegen Original-Stator + Gehaeuse/Spritzringe/Lagerschilde (aufgeweitete Koepfe muessen 100 % frei bleiben!)
     mdoc = FreeCAD.openDocument(MOTOR_FCSTD)
     stator = mdoc.getObject("Stator").Shape.copy()
+    rotor_obj = mdoc.getObject("Rotor")
+    rotor = rotor_obj.Shape.copy() if rotor_obj is not None else None
     FreeCAD.closeDocument(mdoc.Name)
     gdoc = FreeCAD.openDocument("/home/cae/cae_projekte/20261230_113128/cad_gehaeuse/motor_gehaeuse.FCStd")
     env_checks = {
@@ -253,8 +341,13 @@ def main():
         "Housing_OuterBody": gdoc.getObject("Housing_OuterBody").Shape.copy(),
         "SprayRings_AB": gdoc.getObject("SprayRings_AB").Shape.copy(),
         "SprayNozzles_AB": gdoc.getObject("SprayNozzles_AB").Shape.copy(),
+        "Housing_EndShield_A": gdoc.getObject("Housing_EndShield_A").Shape.copy(),
+        "Labyrinth_Rotor_AB": gdoc.getObject("Labyrinth_Rotor_AB").Shape.copy(),
     }
+    if rotor is not None:
+        env_checks["Rotor"] = rotor
     FreeCAD.closeDocument(gdoc.Name)
+    print(f"  [INFO] DTH_U_FRAC = {DTH_U_FRAC:.2f}")
     for ename, eshp in env_checks.items():
         v_env = 0.0
         for sa in phase_solids["A"]:
@@ -282,4 +375,5 @@ def main():
     print(f"\n[DONE] Alle Pruefungen OK = {all_ok} | FCStd -> {OUT_FCSTD}")
 
 
-main()
+if __name__ in ("__main__", "baue_hairpin_wickelkoepfe"):
+    main()

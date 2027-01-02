@@ -703,6 +703,68 @@ def main():
     }
     erg_path = out_charts / "wickelkopf_zerstaeubung_fein_ergebnis.json"
     erg_path.write_text(json.dumps(erg, indent=2, ensure_ascii=False), encoding="utf-8")
+
+    # Block 2: Maschinenlesbares Uebergabe-JSON fuer den Mikro-Luftspalt-Streifen (0,05 mm/Zelle)
+    handoff_dir = proj / "cfd_handoff"
+    handoff_dir.mkdir(parents=True, exist_ok=True)
+    d_arr = np.asarray(final_d, dtype=np.float64) if final_d else np.asarray([], dtype=np.float64)
+    d_arr = d_arr[np.isfinite(d_arr) & (d_arr > 0.0)]
+    hist_bins = [
+        (0.0, 0.65, 0.45),
+        (0.65, 1.05, 0.85),
+        (1.05, 1.50, 1.25),
+        (1.50, 99.0, 1.80),
+    ]
+    n_tot_d = float(len(d_arr))
+    hist_klassen = []
+    for lo, hi, rep in hist_bins:
+        cnt = int(np.sum((d_arr >= lo) & (d_arr < hi))) if n_tot_d > 0.0 else 0
+        hist_klassen.append({"d_rep_mm": rep, "anteil": round((cnt / n_tot_d) if n_tot_d > 0.0 else 0.0, 4)})
+    handoff = {
+        "schema_version": "1.0",
+        "projekt": args.projekt,
+        "quelle": "run_wickelkopf_zerstaeubung_fein.py",
+        "geometrie_stand": "runde_u_krone_v2",
+        "betriebspunkt": {
+            "rpm": 20000.0,
+            "u_strahl_ms": 26.0,
+            "d_duese_mm": 2.8,
+            "rho_oel_kgm3": 845.0,
+            "nu_oel_m2s": 8.0e-6,
+            "sigma_oel_Nm": 0.029,
+        },
+        "direkt_aufgeloest_0_25mm": {
+            "zelle_mm": 0.25,
+            "t_ende_ms": round(float(kw.get("t_ende_ms", 0.0)), 2),
+            "weber": round(float(kw.get("we", 0.0)), 1),
+            "reynolds": round(float(kw.get("re", 0.0)), 1),
+            "n_tropfen": int(len(d_arr)),
+            "n_sub1mm": int(np.sum(d_arr < 1.0)) if n_tot_d > 0.0 else 0,
+            "d32_mm": round(float(d_last.get("d32_mm", 0.0)), 3),
+            "sv_m2_pro_l": round(float(last.get("sv_m2_pro_l", 0.0)), 2),
+            "oel_mm3": round(float(last.get("oel_mm3", 0.0)), 1),
+            "am_kupfer_zellen": int(last.get("am_kupfer", 0)),
+            "v_mean_ms": round(float(last.get("v_mean_ms", 0.0)), 3),
+            "v_max_ms": round(float(last.get("v_max_ms", 0.0)), 3),
+            "d_eq_mm": [round(float(x), 3) for x in d_arr.tolist()],
+            "histogramm_klassen_mm": hist_klassen,
+        },
+        "modellannahme_sekundaerzerfall": {
+            "hinweis": "NICHT direkt durch 0,25 mm Gitter aufgeloest! Parametrische Nebel-Fraktion fuer Luftspalt-Eintritt.",
+            "verteilung": "Rosin-Rammler",
+            "klassen_um": [
+                {"d_um": 25.0, "anteil_nebel": 0.30},
+                {"d_um": 60.0, "anteil_nebel": 0.35},
+                {"d_um": 120.0, "anteil_nebel": 0.25},
+                {"d_um": 400.0, "anteil_nebel": 0.10},
+            ],
+            "nebel_volumenanteil_luft_default": 0.015,
+        },
+    }
+    handoff_path = handoff_dir / "wickelkopf_to_luftspalt.json"
+    handoff_path.write_text(json.dumps(handoff, indent=2, ensure_ascii=False), encoding="utf-8")
+    erg["handoff_json"] = str(handoff_path)
+    erg_path.write_text(json.dumps(erg, indent=2, ensure_ascii=False), encoding="utf-8")
     print(json.dumps(erg, indent=2, ensure_ascii=False))
 
 
