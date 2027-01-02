@@ -6114,7 +6114,7 @@ def _galerie_gruppe_und_titel(fname: str) -> tuple[str, str, int]:
         return "gesamt", fname.rsplit(".", 1)[0].replace("_", " "), 1
     if fl.startswith(("getriebe_oelverteilung", "getriebe_oel_")):
         return "getriebe_oel", fname.rsplit(".", 1)[0].replace("_", " "), 2
-    if fl.startswith(("rotor_oel_", "dualfeed_", "gehaeuse_detail_blechpaket", "gehaeuse_detail_dualfeed", "gehaeuse_detail_mittenkanal", "gehaeuse_detail_absaugung")):
+    if fl.startswith(("rotor_oel_", "wickelkopf_", "dualfeed_", "gehaeuse_detail_blechpaket", "gehaeuse_detail_dualfeed", "gehaeuse_detail_mittenkanal", "gehaeuse_detail_absaugung")):
         return "rotor_oel", fname.rsplit(".", 1)[0].replace("_", " "), 3
     if fl.startswith(("sperrluft_", "oelbedarf_", "luftspalt_", "fx3d_")):
         return "sperrluft", fname.rsplit(".", 1)[0].replace("_", " "), 4

@@ -64,3 +64,59 @@ Stand: 2026-12-30 22:00 (letzter Commit: `dec595d` auf `main` & `mehrkoerper-ebe
   2. **Paket `P2-Wasser` — Wasserkühlung Reihenschaltung (LE 60-Pin-Fin → interner `Ø 16 mm`-Übergabekanal `z = -80 mm` → 6-Kanal-Stator-Wassermantel):** Druckverlust `Δp`, Strömungsverteilung, lokale Wärmeübergangskoeffizienten `h` und konjugierte Temperaturen `T_SiC` / `T_DC-Link` / `T_Stator` (`OpenFOAM`/`FluidX3D` + `Elmer`).
   3. **Paket `P5-Getriebe` — 3D-Ölverteilung im Planetengetrieberaum bei Drehzahl (`20.000 / 4.000 1/min`):** GPU-CFD (`FluidX3D` Free-Surface / VOF mit rotierender Sonne, 4 Planeten, Träger, 4 Spritzdüsen & 3. Trockensumpf-Absaugtasche) für Planschverluste, Zahneingriffs-Benetzung & Absaugleistung.
   4. **Paket `P6-Mechanik` — Verzahnungs- & Lagerkräfte (`DIN 3990` & `ISO 281` + `CalculiX`-FEM):** Zahnkräfte (`F_t`, `F_r`), Flankenpressung `σ_H`, Zahnfußspannung `σ_F`, Sicherheiten `S_H / S_F` (S1 `320 Nm` & Peak), Lagerkräfte & `L_10h`-Lebensdauer für `2× Hybridlager 6012`, `4× Planeten-Nadellager` und `Abtriebslager 6016`.
+
+## Vereinbart für 2027-01-02 — Überarbeiteter Arbeitsplan: Hairpin-U-Krone, Mehrskalen-Luftspalt & KI-Surrogat (`20261230_113128`)
+
+> **Vollständiges, direkt ausführbares Detail-Drehbuch (für Helium / nächste Sitzung):** [PLAN_2027_01_02_MEHRSKALEN_HAIRPIN_KI.md](file:///home/cae/cae_projekte/hermes/ai-workspace/PLAN_2027_01_02_MEHRSKALEN_HAIRPIN_KI.md) — enthält alle exakten Dateipfade, Formeln (Bishop-Frame, C1-U-Krone, Stokes/Schiller-Naumann-Partikel, Taylor-Krümmungskraft, Wandschubspannung), JSON-Handoff-Schema, CLI-Aufrufe, PyTorch-MLP-Spezifikation und automatische Abnahme-Gates.
+>
+> **Ausgangsstand (01.01.2027 Abend) & technische Rahmenbedingungen:**
+> - Fein-Zerstäubung (`0,25 mm/Zelle`, `8,95 Mio.` Zellen, `20.000 1/min`) fertig & visuell verifiziert: `charts/wickelkopf_zerstaeubung_fein_20krpm.mp4` (`141` Frames, `8,81 s`), `wickelkopf_zerstaeubung_fein_still.png` (`384 spp`, `clip_start = 0.002`), `wickelkopf_zerstaeubung_fein_analyse.png`, `wickelkopf_zerstaeubung_fein_ergebnis.json` (`We = 55.152`, `Re = 9.100`, `100` Tropfen, `57` `< 1 mm`, `D32 = 1,201 mm`, `S/V = 3,62 m²/L`).
+> - **Vorhandene Basis wiederverwenden (nicht neu erfinden!):** `cae_orchestrator/ema_fluidx3d_luftspalt.py` enthält bereits das lauffähige `FluidX3D`-Setup für abgewickelte Luftspalt-Kanäle (`MOVING_BOUNDARIES + SUBGRID Smagorinsky-LES + PARTICLES + VOLUME_FORCE + FORCE_FIELD` + reale Stator-Nutschlitze).
+> - **Schutzregeln:** Die 13 gehashten Module aus `ema_werkzeugstand.py` und das Original-Repo `FluidX3D/` bleiben unberührt; alle GPU-Läufe laufen über `gpu_exklusiv.sh`; KI-Training erfolgt **ausschließlich** auf eigenen simulierten Kennwerten (nie auf FluidX3D-Quelltext, Lizenzhinweis in `setup.cpp` bleibt erhalten).
+
+### Block 0 — Sauberer Checkpoint vor CAD-Umbau (~5 min)
+- [ ] Heutigen Stand (`run_wickelkopf_zerstaeubung_fein.py`, `cae_orchestrator/server.py`, `TODO.md`) auf `main` committen & pushen (`spooles.out` nicht einchecken) → sauberer Rückfallpunkt vor der Hairpin-Änderung.
+
+### Block 1 — CAD-Fix: A-Seiten-Hairpin-U-Krone rund statt dreieckig (~45–60 min)
+- [ ] **Ursachenanalyse in `.agents/skills/blechpaket-kanal-kuehlung/scripts/baue_hairpin_wickelkoepfe.py` (`build_crown_A`, Z. 104–150 & `make_frame`, Z. 55–70):**
+  - *Problem A:* Lineare Rampe `z = z1 + u*(z_top-z1)` + enger Scheitel `dth_apex = 0.08 * DTHETA` + nur `0,6 mm` Wölbung erzeugen eine Dreiecks-/Dachspitze statt einer runden U-Biegung.
+  - *Problem B (kritisch beim Umbau!):* `make_frame()` projiziert `rad` senkrecht zur Tangente `ex` → bei stärker gerundetem, lokal radial laufendem Scheitel droht eine **Frame-Singularität / Querschnitts-Verdrehung**!
+- [ ] **Geometrie-Umbau:**
+  - `make_frame()` auf **rollfreien Parallel-Transport (Bishop-Frame)** umstellen → konstanter `3,20 × 3,20 mm`-Querschnitt ohne Verdrehung im U-Bogen.
+  - `build_crown_A()` auf echten **runden U-Bogen** umstellen: zylindrische Helix-Arme mit tangential glattem Übergang (`C1/C2`) in eine abgerundete Halbellipsen-/Hermite-Krone (`Δθ_Krone ≈ 0,35–0,50 · DTHETA`, `16–20` Stützpunkte für knickfreien `ruled Loft`) + sanfter radialer Spurwechsel `(r0+f0) → (r1+f1)`.
+  - **Harte Bauraumgrenzen einhalten:** Aufweitung nach außen (`FLARE_A`) für Rotormontage beibehalten, `r_max ≤ 120,25 mm` (`< SprayRing 126 mm`), `z_max ≤ 150 mm` (frei zum A-Lagerschild).
+- [ ] **Abnahme Block 1 (Gates):**
+  - **0,000 mm³ B-Rep-Kollision** (`Crowns_A self`, `Welds_A self`, `A×B/B×C/A×C`, Stator, Rotor, A-Endscheiben-Ölschleuder & A-Gehäuse aus `cad_gehaeuse/`).
+  - **Visuelle Nahprüfung** per Blender-4-Render (flach-kantenscharf, `clip_start = 0.002`) → runde U-Krone eindeutig bestätigt.
+  - `Coils_{A,B,C}_long.stl` und `hairpins_kollisionsfrei.FCStd` aktualisieren.
+
+### Block 2 — Übergabe-Vertrag + Konsistenz-Neulauf Wickelkopf (~20–30 min)
+- [ ] **`run_wickelkopf_zerstaeubung_fein.py` um Übergabe-Export erweitern** (`cfd_handoff/wickelkopf_to_luftspalt.json`):
+  - Direkt gemessene `0,25 mm`-Größen: komplette Tropfenliste `d_eq_mm[]`, `D32`, `S/V`, `n_tropfen`, `n_sub1mm`, mittlere/p95-Strahlgeschwindigkeit `v_in`, Ölvolumenstrom & Wandfilmanteil am Kupfer.
+  - Getrennt markierter Block **`modellannahme_sekundaerzerfall`** (`< 100 µm`, Rosin-Rammler/Log-Normal mit `D32_nebel`, `q`), damit direkt gerechnete und parametrische Größen niemals vermischt werden.
+- [ ] **Einmaliger Konsistenz-Lauf auf den neuen runden U-Kronen** (via `gpu_exklusiv.sh`): Prüfen, ob sich `D32`, `S/V` und Benetzung durch die gerundete Geometrie ändern, und frisches `wickelkopf_to_luftspalt.json` + aktualisiertes Hero-Bild/Video erzeugen.
+
+### Block 3 — Mehrskalen-Kopplung: Abgewickelter Luftspalt-Streifen (`0,05 mm/Zelle`) (~1,5–2,5 h)
+- [ ] **Auf bewährtem `ema_fluidx3d_luftspalt.py`-Kern aufbauen** (eigenes Skript `.agents/skills/sperrluft-luftspalt-studie/scripts/run_luftspalt_kopplung.py` + dedizierte FluidX3D-Arbeitskopie `~/fluidx3d_cae_luftspalt_mikro`):
+  - **Physik-Kern:** Periodischer abgewickelter Luftspalt-Kanal (2–3 reale Stator-Nutteilungen aus `motor.FCStd`, `Q = 42`, exakte Nutschlitzbreite vermessen!), bewegte Rotorwand (`MOVING_BOUNDARIES`, `u_wall = ω·R`, `LBM_U ≤ 0,12`), **`SUBGRID` Smagorinsky-LES** (zwingend nötig bei `0,05 mm/Zelle` und `20.000 rpm`, sonst wird `lbm_nu ≈ 2,5e-4` instabil!), **explizite Zentrifugal-Krümmungskraft `u_θ² / R`** über `FORCE_FIELD` (ohne diesen Term entstehen im ebenen Kanal keine echten Taylor-Wirbel!).
+  - **Spaltweiten & Auflösung:** Standard **`δ = 2,0 mm`** (`statorID = 190`, `rotorOD = 186 mm` → `40` Zellen über Spalthöhe bei `0,05 mm/Zelle`, ca. `12–15 Mio.` Zellen / `~1,5 GB VRAM`) + optionaler Vergleich **`δ = 0,8 mm`** (Serien-Referenz, `16` Zellen über Spalthöhe).
+  - **Kopplung mit `wickelkopf_to_luftspalt.json` (größenaufgelöste Tropfen!):**
+    - Da FluidX3D-`PARTICLES` standardmäßig monodispers ist, entweder **größenklassierte Partikel-Sweeps** (`d = 25 µm / 100 µm / 400 µm / 1,2 mm` aus Übergabe-JSON) oder **polydisperses Stokes/Schiller-Naumann-Tracking** auf dem 3D-LES-Feld → liefert erstmals eine **größenaufgelöste Abweisungskurve `η_abweisung(d_eq)`** bei Sperrluft `u_ax = 0 / 2,5 / 6 / 12 m/s`!
+- [ ] **Abnahme-Gates Block 3 (automatisch in JSON):**
+  1. Numerische Stabilität (`NaN`-frei, `LBM_U_max < 0,25`, stationäre Endphase).
+  2. Reibmoment-/Windage-Plausibilität gegen analytische Referenz (Bilgen-Boulos / Wendt-Vrancik, Abweichungsfaktor offen ausgewiesen).
+  3. Monotonie-Check: höheres `u_ax` (Sperrluft) → geringerer Öldurchtritt; größere Tropfen `d_eq` → stärkere Zentrifugal-Abscheidung an der Statorwand/Nutöffnung.
+- [ ] **Ausgaben:** `luftspalt_kopplung_ergebnis.json`, Diagnose-Plot (`η_abweisung(d_eq)`, `P_windage`, `Δp`, Wirbelstruktur) + kurzes Blender-Video/Standbild für `/galerie` (`sperrluft`).
+
+### Block 4 — Optional: KI-Surrogat (`physics_surrogate/`) & WLTP-A/B-Kopplung (~1,5–2 h)
+*(Nur starten, wenn Block 3 alle 3 Abnahme-Gates besteht!)*
+- [ ] **Kompaktes DoE (18–24 Punkte, Latin Hypercube)** über `(n_rpm ∈ [2k..20k], δ ∈ {0,8; 2,0}, u_ax ∈ [0..12 m/s], φ_in, D32)` als Batch auf der RTX 3090 (`gpu_exklusiv.sh`, `--kompakt`) → `physics_surrogate/data/luftspalt_mikro_doe.csv`.
+- [ ] **PyTorch-Surrogat** (`physics_surrogate/.venv`, kompaktes MLP + Input-Normalisierung, `80/20` Train/Val-Split) trainieren auf `(P_windage, Δp_sperrluft, η_abw)`:
+  - **Qualitäts-Gate:** Validierungs-`R² ≥ 0,95`, relativer MAE offen im Report, Monotonie-Test über Drehzahl & Sperrluft bestanden, Inference `< 1 ms`.
+- [ ] **Nicht-destruktive Kopplung in `.agents/skills/system-wltp-gesamtbilanz/scripts/run_system_wltp.py`:**
+  - Neuer optionaler Flag `--surrogat <checkpoint>` (bisheriges analytisches `p_gap = 2520 * f_n**2.75` bleibt als Referenz erhalten!) → direkter A/B-Vergleich **Analytik vs. Mehrskalen-KI-Surrogat** in Kennfeld & WLTP-Verbrauch (`kWh/100 km`).
+
+### Block 5 — Abschluss, Galerie & GitHub (~15 min)
+- [ ] Alle neuen Grafiken/Videos visuell prüfen (`read_file`) und Live-Anzeige in `http://127.0.0.1:5000/galerie` bestätigen.
+- [ ] Erkenntnisse/Korrekturen in `BERECHNUNGSREPORT_EVOLUTION_3IN1_E_ACHSE.md` und bei Befunden ehrlich im `ereignisprotokoll.md` ergänzen.
+- [ ] Sauberer Commit & Push auf GitHub (`buch/` bleibt unberührt, sofern nicht ausdrücklich gewünscht).
